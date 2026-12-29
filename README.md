@@ -4,11 +4,12 @@
 
 Xem web: https://thanhnguyen16622-lang.github.io/tim-quan-an-3km/
 
-**Dữ liệu quán ăn là dữ liệu mô phỏng.** Tên quán, tọa độ, điểm đánh giá và giá đều không có thật, chỉ dùng cho đồ án.
+**Dữ liệu quán ăn là dữ liệu mô phỏng.** Tên quán, tọa độ, điểm đánh giá, giá và giờ mở cửa đều không có thật, chỉ dùng cho đồ án.
 
 ## Chức năng
 
 - Tìm quán quanh vị trí của bạn, lọc theo loại món và nền tảng
+- Chỉ hiện quán đang mở cửa, theo giờ hiện tại hoặc giờ bạn chọn
 - Xếp theo quán gần nhất hoặc điểm cao nhất
 - Vòng xoay chọn quán khi phân vân
 - Thêm, sửa, xóa quán và hoàn tác

@@ -6,7 +6,7 @@
 <title>Quán gần đây</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;800&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<link rel="stylesheet" href="css/giao_dien.css">
+<link rel="stylesheet" href="css/giao_dien.css?v=2">
 </head>
 <body>
 <aside id="panel">
@@ -41,6 +41,12 @@
         <label>Hiển thị
           <select id="k"><option>10</option><option>20</option><option>50</option><option value="9999">Tất cả</option></select>
         </label>
+      </div>
+      <div class="row">
+        <label>Giờ ăn
+          <select id="when"><option value="now">Bây giờ</option><option value="custom">Chọn giờ khác</option></select>
+        </label>
+        <label>Giờ khác <input id="eatTime" type="time" disabled></label>
       </div>
       <button id="suggest" class="primary">Quay chọn quán</button>
     </div>
@@ -103,6 +109,11 @@
       <label>Vĩ độ <input name="lat" type="number" step="any" required></label>
       <label>Kinh độ <input name="lon" type="number" step="any" required></label>
     </div>
+    <div class="row">
+      <label>Giờ mở cửa <input name="open" type="time"></label>
+      <label>Giờ đóng cửa <input name="close" type="time"></label>
+    </div>
+    <p class="hint">Mở cả ngày: nhập hai giờ giống nhau. Chưa rõ giờ: để trống cả hai.</p>
     <fieldset><legend>Có trên nền tảng</legend><div id="platformBoxes"></div></fieldset>
     <p id="formError" role="alert"></p>
     <div class="row">
@@ -141,11 +152,11 @@
 <div id="toast" role="status" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="js/du_lieu.js"></script>
-<script src="js/ctdl.js"></script>
-<script src="js/nghiep_vu.js"></script>
-<script src="js/ban_do.js"></script>
-<script src="js/vong_xoay.js"></script>
-<script src="js/giao_dien.js"></script>
+<script src="js/du_lieu.js?v=2"></script>
+<script src="js/ctdl.js?v=2"></script>
+<script src="js/nghiep_vu.js?v=2"></script>
+<script src="js/ban_do.js?v=2"></script>
+<script src="js/vong_xoay.js?v=2"></script>
+<script src="js/giao_dien.js?v=2"></script>
 </body>
 </html>
