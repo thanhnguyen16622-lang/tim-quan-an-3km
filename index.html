@@ -81,10 +81,19 @@ fieldset { border: 1px solid var(--line); border-radius: 4px; margin: 0; } legen
 #wheelBox { width: min(860px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); }
 .wheelHead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
 .wheelBody { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 28px; }
-.wheelWrap { position: relative; max-width: 430px; margin: 0 auto 14px; padding-top: 10px; }
+.wheelWrap { position: relative; max-width: min(430px, max(240px, calc(100dvh - 320px))); margin: 0 auto 14px; padding-top: 10px; }
 .wheelWrap svg { display: block; width: 100%; }
 #wheel text { font-size: 7.4px; font-weight: 600; }
-.pin { position: absolute; top: 0; left: 50%; margin-left: -14px; border: 14px solid transparent; border-top: 28px solid var(--ink); border-bottom: 0; }
+.pin { position: absolute; top: 0; left: 50%; margin-left: -14px; border: 14px solid transparent; border-top: 28px solid var(--ink); border-bottom: 0; transform-origin: 50% 0; }
+.slice { transition: opacity .4s; }
+#wheel.done .slice { opacity: .3; }
+#wheel.done .slice.win { opacity: 1; animation: blink .45s ease-in-out 4 alternate; }
+@keyframes blink { to { opacity: .45; } }
+#wheelResult strong { animation: pop .5s ease-out; }
+@keyframes pop { from { transform: scale(.4); opacity: 0; } 70% { transform: scale(1.12); } }
+#confetti { position: absolute; inset: 0; pointer-events: none; }
+#confetti i { position: absolute; left: 50%; top: 50%; width: 9px; height: 14px; opacity: 0; animation: fly 1.6s cubic-bezier(.1,.7,.4,1); }
+@keyframes fly { from { opacity: 1; transform: none; } 60% { opacity: 1; } to { opacity: 0; transform: translate(var(--x), var(--y)) rotate(var(--r)); } }
 #spin { display: block; width: 100%; max-width: 430px; margin: 0 auto; font-size: 17px; }
 #wheelResult { min-height: 112px; padding-top: 12px; text-align: center; }
 #wheelResult strong { display: block; color: var(--red); font-size: 24px; line-height: 1.2; font-weight: 800; }
@@ -211,7 +220,8 @@ fieldset { border: 1px solid var(--line); border-radius: 4px; margin: 0; } legen
         <svg viewBox="-100 -100 200 200" role="img" aria-label="Vòng xoay chọn quán">
           <circle r="99" fill="#17212e"/><g id="wheel"></g><circle r="9" fill="#17212e"/>
         </svg>
-        <span class="pin"></span>
+        <span class="pin" id="pin"></span>
+        <div id="confetti" aria-hidden="true"></div>
       </div>
       <button id="spin" class="primary">Quay</button>
       <div id="wheelResult" role="status"></div>
@@ -1634,7 +1644,8 @@ function offlineMap(el, onPick, onSelect) {
 "use strict";
 
 const WHEEL_SIZE = 10;
-const SPIN_MS = 4500;
+const SPIN_MS = 9000;   // thời gian quay (mili giây): tăng lên để quay lâu hơn
+const SPIN_TURNS = 3;   // số vòng quay: giảm xuống để quay chậm hơn
 const WHEEL_COLORS = [["#ffd21f", "#17212e"], ["#c8161d", "#fff"], ["#fff", "#17212e"], ["#0b4a8f", "#fff"]];
 
 // Tính góc bắt đầu, góc kết thúc (độ, theo chiều kim đồng hồ từ đỉnh) của từng quán
@@ -1648,11 +1659,20 @@ function wheelSlices(items) {
   });
 }
 
-// Góc cần quay tới để kim (ở đỉnh) chỉ vào múi trúng, quay thêm ít nhất 5 vòng
+// Góc cần quay tới để kim (ở đỉnh) chỉ vào múi trúng, quay thêm ít nhất SPIN_TURNS vòng
 function targetRotation(current, slice, random = Math.random) {
   const stop = slice.from + (slice.to - slice.from) * (0.15 + 0.7 * random()); // tránh sát mép múi
   const base = Math.ceil(current / 360) * 360;
-  return base + 5 * 360 + (360 - stop);
+  return base + SPIN_TURNS * 360 + (360 - stop);
+}
+
+// Phần quãng đường đã quay (0..1) tại thời điểm t (0..1):
+// tăng tốc êm trong 15% đầu, sau đó chậm dần đều tới khi dừng hẳn
+function spinEase(t) {
+  const a = 0.15, total = a / 2 + (1 - a) / 3;
+  if (t <= a) return (t * t) / (2 * a) / total;
+  const left = (1 - t) / (1 - a);
+  return 1 - ((1 - a) / 3) * left ** 3 / total;
 }
 
 // Lấy ngẫu nhiên n quán khác nhau, vẫn ưu tiên theo trọng số
@@ -1675,11 +1695,11 @@ function wheelSvg(items) {
     const [fill, text] = WHEEL_COLORS[c];
     const shape = items.length === 1 ? `<circle r="96" fill="${fill}"/>`
       : `<path d="M0 0L${at(from, 96)}A96 96 0 ${to - from > 180 ? 1 : 0} 1 ${at(to, 96)}Z" fill="${fill}" stroke="#17212e" stroke-width=".8"/>`;
-    return `${shape}<text transform="rotate(${(from + to) / 2 - 90})" x="91" text-anchor="end" dominant-baseline="central" fill="${text}">${escapeHtml(short(f.r.name))}</text>`;
+    return `<g class="slice" data-id="${escapeHtml(f.r.id)}">${shape}<text transform="rotate(${(from + to) / 2 - 90})" x="91" text-anchor="end" dominant-baseline="central" fill="${text}">${escapeHtml(short(f.r.name))}</text></g>`;
   }).join("");
 }
 
-if (typeof module !== "undefined") module.exports = { wheelSlices, targetRotation, sampleDistinct };
+if (typeof module !== "undefined") module.exports = { wheelSlices, targetRotation, spinEase, sampleDistinct };
 </script>
 <script>
 // GIAO DIỆN: nối các nút bấm với tầng nghiệp vụ.
@@ -1750,7 +1770,7 @@ function drawSign() {
 }
 
 // ---------- Vòng xoay ----------
-const wheel = { items: [], rotation: 0, timer: null };
+const wheel = { items: [], rotation: 0, frame: 0 };
 function fillWheel() {
   const mode = $("wheelMode").value;
   wheel.items = mode === "random" ? sampleDistinct(state.found, WHEEL_SIZE) : topK(state.found, WHEEL_SIZE, mode);
@@ -1759,8 +1779,9 @@ function fillWheel() {
 function drawWheel() {
   const total = wheel.items.reduce((s, f) => s + rouletteWeight(f), 0);
   wheel.rotation = 0;
-  $("wheel").style.transition = "none";
-  $("wheel").style.transform = "rotate(0deg)";
+  turnWheel(0);
+  $("wheel").classList.remove("done");
+  $("confetti").innerHTML = "";
   $("wheel").innerHTML = wheelSvg(wheel.items);
   $("wheelResult").innerHTML = "";
   $("wheelList").innerHTML = wheel.items.map((f) => `<li class="manage"><span><b>${escapeHtml(f.r.name)}</b><br>
@@ -1772,6 +1793,14 @@ function openWheel() {
   setSpinning(false);
   $("wheelBox").showModal();
 }
+function turnWheel(deg) { $("wheel").setAttribute("transform", `rotate(${deg % 360})`); }
+function throwConfetti() {
+  const colors = ["#ffd21f", "#c8161d", "#0b4a8f", "#15803d"];
+  $("confetti").innerHTML = Array.from({ length: 36 }, (_, i) => {
+    const a = Math.random() * 2 * Math.PI, d = 90 + Math.random() * 150;
+    return `<i style="background:${colors[i % 4]};--x:${(Math.cos(a) * d).toFixed(0)}px;--y:${(Math.sin(a) * d).toFixed(0)}px;--r:${Math.round(Math.random() * 720)}deg"></i>`;
+  }).join("");
+}
 function setSpinning(on) {
   $("spin").disabled = $("wheelMode").disabled = on;
   $("wheelList").inert = on;
@@ -1780,24 +1809,44 @@ function setSpinning(on) {
 function spin() {
   // Chọn quán trước bằng Roulette Wheel Selection, sau đó cho vòng quay dừng đúng múi đó
   const win = { ...rouletteSelect(wheel.items), count: wheel.items.length };
-  const slice = wheelSlices(wheel.items).find((s) => s.f.r.id === win.r.id);
-  const ms = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : SPIN_MS;
-  wheel.rotation = targetRotation(wheel.rotation, slice);
-  $("wheel").style.transition = `transform ${ms}ms cubic-bezier(.12,.7,.1,1)`;
-  $("wheel").style.transform = `rotate(${wheel.rotation}deg)`;
-  $("wheelResult").innerHTML = "";
+  const slices = wheelSlices(wheel.items);
+  const from = wheel.rotation;
+  const to = targetRotation(from, slices.find((s) => s.f.r.id === win.r.id));
+  const start = performance.now();
+  let lastSlice = -1;
+  $("wheelResult").innerHTML = $("confetti").innerHTML = "";
+  $("wheel").classList.remove("done");
+  $("wheelBox").scrollTop = 0;
   setSpinning(true);
-  wheel.timer = setTimeout(() => {
-    setSpinning(false);
-    $("spin").textContent = "Quay lại";
-    state.chosen = win;
-    $("wheelResult").innerHTML = `<strong>${escapeHtml(win.r.name)}</strong>Cách ${win.distance.toFixed(2)} km, giá ${priceText(win.r)}<br><button id="wheelGo">Xem trên bản đồ</button>`;
-    $("wheelGo").onclick = () => $("wheelBox").close();
-    service.log("Vòng xoay", `${win.r.name} (${filterText()})`);
-    drawHistory();
-    drawSign();
-    drawMap();
-  }, ms);
+
+  const step = (now) => {
+    const t = Math.min(1, Math.max(0, now - start) / SPIN_MS);
+    wheel.rotation = from + (to - from) * spinEase(t);
+    turnWheel(wheel.rotation);
+    // Mỗi khi sang múi mới, kim bị gạt nhẹ một cái
+    const under = (360 - (wheel.rotation % 360)) % 360;
+    const current = slices.findIndex((s) => under >= s.from && under < s.to);
+    if (lastSlice >= 0 && current !== lastSlice)
+      $("pin").animate([{ transform: "rotate(-20deg)" }, { transform: "rotate(0)" }], { duration: 180, easing: "ease-out" });
+    lastSlice = current;
+    if (t < 1) wheel.frame = requestAnimationFrame(step);
+    else finishSpin(win);
+  };
+  wheel.frame = requestAnimationFrame(step);
+}
+function finishSpin(win) {
+  setSpinning(false);
+  $("spin").textContent = "Quay lại";
+  state.chosen = win;
+  for (const g of $("wheel").children) g.classList.toggle("win", g.dataset.id === win.r.id);
+  $("wheel").classList.add("done"); // làm mờ các múi khác, múi trúng nhấp nháy
+  throwConfetti();
+  $("wheelResult").innerHTML = `<strong>${escapeHtml(win.r.name)}</strong>Cách ${win.distance.toFixed(2)} km, giá ${priceText(win.r)}<br><button id="wheelGo">Xem trên bản đồ</button>`;
+  $("wheelGo").onclick = () => $("wheelBox").close();
+  service.log("Vòng xoay", `${win.r.name} (${filterText()})`);
+  drawHistory();
+  drawSign();
+  drawMap();
 }
 let logTimer;
 function searchChanged() { // chờ người dùng chỉnh xong mới ghi lịch sử
@@ -1933,7 +1982,7 @@ $("spin").onclick = spin;
 $("wheelMode").onchange = fillWheel;
 $("wheelClose").onclick = () => $("wheelBox").close();
 $("wheelBox").onclose = () => { // đóng giữa chừng thì hủy lượt quay
-  clearTimeout(wheel.timer);
+  cancelAnimationFrame(wheel.frame);
   if (state.chosen) { map.focus(state.chosen.r.id); $("sign").scrollIntoView({ block: "nearest" }); }
 };
 $("wheelList").onclick = (e) => {
