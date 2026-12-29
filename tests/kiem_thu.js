@@ -136,8 +136,29 @@ test("Giờ mở cửa", () => {
     const when = { day: 2, minute: h * 60 }, f = s.search(10.7725, 106.698, 3, "", "", when);
     assert(f.length + s.closedCount === any && f.every((x) => N.isOpenAt(x.r, when)));
     const known = s.search(10.7725, 106.698, 3, "", "", when, true);
-    assert(known.length === f.length - s.unknownCount && known.every((x) => x.r.week));
-    console.log(`   Bến Thành ${h} giờ: ${known.length} quán chắc chắn mở, ${s.unknownCount} chưa rõ giờ, ẩn ${s.closedCount}`);
+    assert(known.length === f.length - s.guessCount && known.every((x) => x.r.week));
+    console.log(`   Bến Thành ${h} giờ: ${known.length} quán có giờ chính xác, ${s.guessCount} ước tính, ẩn ${s.closedCount}`);
   }
+});
+test("Giờ ước tính", () => {
+  const items = N.MultiSourceLoader.load(data).items, known = items.filter((r) => r.week);
+  assert(!items.some((r) => /hot & cold|nhà hàng món huế/i.test(r.name))); // chuỗi đã ngừng hoạt động
+  const s = new N.RestaurantService(data, { get: () => null, set() {} });
+  assert(s.all().every((r) => !r.week === !!r.guess)); // có đúng một trong hai loại giờ
+  assert(!JSON.stringify(s.all()).includes("guess")); // giờ ước tính không bị lưu như giờ thật
+  const kfc = s.all().find((r) => r.name === "KFC" && !r.week), id = kfc.id;
+  assert.equal(s.update(id, { hours: "08:00-20:00" }).guess, null);
+  s.undo();
+  assert.deepEqual(s.get(id).guess, kfc.guess);
+  // Giấu giờ của từng quán đã biết rồi đoán lại
+  let right = 0, total = 0;
+  for (const r of known) {
+    const guess = new N.HoursEstimator(known.filter((x) => x !== r)).guess(r);
+    for (let day = 0; day < 7; day++)
+      for (let h = 0; h < 24; h++, total++)
+        right += N.isOpenAt(r, { day, minute: h * 60 + 15 }) === N.isOpenAt({ week: guess }, { day, minute: h * 60 + 15 });
+  }
+  console.log(`   Đoán đúng ${(100 * right / total).toFixed(1)}% trên ${known.length} quán đã biết giờ`);
+  assert(right / total > 0.8);
 });
 console.log(`\nĐạt cả ${ok} nhóm kiểm thử`);
