@@ -52,6 +52,7 @@ button.link { border: 0; padding: 0; background: none; color: var(--blue); text-
 .km { font-variant-numeric: tabular-nums; text-align: right; }
 .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 7px; }
 .manage { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
+.manage a { color: var(--blue); font-size: 13px; margin-right: 4px; }
 .manage button { padding: 4px 9px; font-size: 13px; }
 .manage span:last-child { white-space: nowrap; }
 .files { grid-template-columns: 1fr 1fr; }
