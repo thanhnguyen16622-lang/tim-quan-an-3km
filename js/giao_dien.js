@@ -11,6 +11,17 @@ function priceText(r) {
   return r.priceMax ? `${Math.floor(r.priceMin / 1000)}k–${Math.floor(r.priceMax / 1000)}k` : "chưa rõ";
 }
 
+const clock = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+function hoursText(r) {
+  if (r.open === null) return "chưa rõ giờ";
+  return r.open === 0 && r.close === 1440 ? "cả ngày" : `${clock(r.open)}–${clock(r.close)}`;
+}
+// Thời điểm muốn ăn (phút trong ngày): bây giờ, hoặc giờ người dùng chọn
+function eatMinute() {
+  const [h, m] = $("eatTime").value.split(":").map(Number);
+  return $("when").value === "now" || Number.isNaN(m ?? NaN) ? vietnamMinute() : h * 60 + m;
+}
+
 // Lưu trong trình duyệt; nếu bị chặn thì chương trình vẫn chạy nhưng không nhớ dữ liệu
 const storage = {
   get(k) { try { return JSON.parse(localStorage.getItem("quan3km_" + k)); } catch { return null; } },
@@ -25,20 +36,22 @@ const map = createMap($("map"), pickPlace, selectFromMap);
 
 // ---------- Tìm quán ----------
 function filterText() {
-  return [$("category").value || "Tất cả món", $("platform").value || "mọi nền tảng", `${$("radius").value} km`].join(", ");
+  return [$("category").value || "Tất cả món", $("platform").value || "mọi nền tảng", `${$("radius").value} km`, `lúc ${clock(eatMinute())}`].join(", ");
 }
 function refresh() {
   const km = Number($("radius").value);
   $("radiusText").textContent = `${km.toLocaleString("vi-VN")} km`;
-  state.found = service.search(state.lat, state.lon, km, $("category").value, $("platform").value);
+  state.found = service.search(state.lat, state.lon, km, $("category").value, $("platform").value, eatMinute());
+  $("when").options[0].textContent = `Bây giờ (${clock(vietnamMinute())})`;
   if (!state.found.some((f) => f.r.id === state.chosen?.r.id)) state.chosen = null;
 
   const rows = topK(state.found, Number($("k").value), $("sort").value);
   $("results").innerHTML = rows.map(({ distance, r }) => `<li class="click"><button data-id="${escapeHtml(r.id)}">
-      <span><b>${escapeHtml(r.name)}</b><br><small><i class="dot" style="background:${COLORS[r.category]}"></i>${escapeHtml(r.category)}, giá ${priceText(r)}</small></span>
+      <span><b>${escapeHtml(r.name)}</b><br><small><i class="dot" style="background:${COLORS[r.category]}"></i>${escapeHtml(r.category)}, giá ${priceText(r)}<br>Mở cửa ${hoursText(r)}</small></span>
       <span class="km">${distance.toFixed(2)} km<br><small>${r.rating.toFixed(1)}/5</small></span></button></li>`).join("");
   $("summary").textContent = state.found.length
-    ? `Có ${state.found.length} quán phù hợp. KD-Tree đã xét ${service.tree.visited} trong ${service.tree.size} quán.`
+    ? `Có ${state.found.length} quán mở cửa lúc ${clock(eatMinute())}${service.closedCount ? `, đã ẩn ${service.closedCount} quán đóng cửa` : ""}. KD-Tree đã xét ${service.tree.visited} trong ${service.tree.size} quán.`
+    : service.closedCount ? `Cả ${service.closedCount} quán phù hợp đều đóng cửa lúc ${clock(eatMinute())}. Hãy chọn giờ khác hoặc tăng bán kính.`
     : "Không có quán phù hợp. Hãy tăng bán kính hoặc bỏ bớt bộ lọc.";
   $("suggest").disabled = !state.found.length;
   drawSign();
@@ -59,7 +72,7 @@ function drawSign() {
   $("sign").hidden = !c;
   if (!c) return;
   $("sign").innerHTML = `<strong>${escapeHtml(c.r.name)}</strong>
-    <p>Cách ${c.distance.toFixed(2)} km, ${c.r.rating.toFixed(1)}/5 điểm, giá ${priceText(c.r)}<br>${escapeHtml(c.r.platforms.join(", "))}</p>
+    <p>Cách ${c.distance.toFixed(2)} km, ${c.r.rating.toFixed(1)}/5 điểm, giá ${priceText(c.r)}<br>Mở cửa ${hoursText(c.r)}<br>${escapeHtml(c.r.platforms.join(", "))}</p>
     <button id="again">Quay lại</button>
     <small>Xác suất trúng: ${(c.probability * 100).toFixed(1)}% trong ${c.count} quán trên vòng xoay</small>`;
   $("again").onclick = openWheel;
@@ -171,7 +184,7 @@ function drawManage() {
   $("undo").disabled = !service.undoStack.size;
   $("undo").textContent = service.undoStack.size ? `Hoàn tác (${service.undoStack.size})` : "Hoàn tác";
   $("manageSummary").textContent = list.length > 100 ? `${list.length} quán, đang hiện 100 quán đầu. Gõ tên để thu hẹp.` : `${list.length} quán`;
-  $("manageList").innerHTML = shown.map((r) => `<li class="manage"><span><b>${escapeHtml(r.name)}</b><br><small>${escapeHtml(r.category)}, ${r.rating}/5, giá ${priceText(r)}</small></span>
+  $("manageList").innerHTML = shown.map((r) => `<li class="manage"><span><b>${escapeHtml(r.name)}</b><br><small>${escapeHtml(r.category)}, ${r.rating}/5, giá ${priceText(r)}<br>Mở cửa ${hoursText(r)}</small></span>
     <span><button data-edit="${escapeHtml(r.id)}" aria-label="Sửa ${escapeHtml(r.name)}">Sửa</button> <button data-del="${escapeHtml(r.id)}" aria-label="Xóa ${escapeHtml(r.name)}">Xóa</button></span></li>`).join("");
 }
 function openEditor(r) {
@@ -181,6 +194,8 @@ function openEditor(r) {
   const f = $("form").elements;
   const v = r || { name: "", category: "Cơm", rating: 4, priceMin: 30000, priceMax: 50000, lat: +state.lat.toFixed(6), lon: +state.lon.toFixed(6), platforms: ["Google Maps"] };
   for (const k of ["name", "category", "rating", "priceMin", "priceMax", "lat", "lon"]) f[k].value = v[k];
+  f.open.value = r && r.open !== null ? clock(r.open) : "";
+  f.close.value = r && r.close !== null ? clock(r.close) : "";
   for (const box of $("platformBoxes").querySelectorAll("input")) box.checked = v.platforms.includes(box.value);
   $("editor").showModal();
 }
@@ -188,6 +203,9 @@ $("form").onsubmit = (e) => {
   e.preventDefault();
   const f = $("form").elements, data = {};
   for (const k of ["name", "category", "rating", "priceMin", "priceMax", "lat", "lon"]) data[k] = f[k].value;
+  const toMinute = (t) => (t ? Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)) : null);
+  data.open = toMinute(f.open.value);
+  data.close = toMinute(f.close.value);
   data.platforms = [...$("platformBoxes").querySelectorAll("input:checked")].map((b) => b.value);
   try {
     const r = state.editing ? service.update(state.editing, data) : service.add(data);
@@ -224,8 +242,8 @@ function download(name, text, type) {
 function csvText() {
   const q = (s) => `"${String(s).replace(/"/g, '""')}"`;
   const rows = topK(state.found, Infinity).map(({ distance, r }) =>
-    [r.id, q(r.name), q(r.category), distance.toFixed(3), r.rating, r.priceMin, r.priceMax, q(r.platforms.join("; ")), r.lat, r.lon].join(","));
-  return "\ufeff" + ["Mã,Tên quán,Loại món,Khoảng cách (km),Điểm,Giá từ,Giá đến,Nền tảng,Vĩ độ,Kinh độ", ...rows].join("\r\n");
+    [r.id, q(r.name), q(r.category), distance.toFixed(3), r.rating, r.priceMin, r.priceMax, q(hoursText(r)), q(r.platforms.join("; ")), r.lat, r.lon].join(","));
+  return "\ufeff" + ["Mã,Tên quán,Loại món,Khoảng cách (km),Điểm,Giá từ,Giá đến,Giờ mở cửa,Nền tảng,Vĩ độ,Kinh độ", ...rows].join("\r\n");
 }
 
 // ---------- Lịch sử, đo tốc độ ----------
@@ -271,6 +289,23 @@ $("place").onchange = () => {
   if (p) { state.lat = p[1]; state.lon = p[2]; searchChanged(); }
 };
 $("radius").oninput = $("category").onchange = $("platform").onchange = searchChanged;
+$("when").onchange = () => {
+  const custom = $("when").value === "custom";
+  $("eatTime").disabled = !custom;
+  if (custom && !$("eatTime").value) $("eatTime").value = "12:00";
+  searchChanged();
+};
+$("eatTime").onchange = searchChanged;
+// Mỗi 20 giây xem có quán nào vừa mở hoặc đóng cửa thì cập nhật
+let shownMinute = vietnamMinute();
+setInterval(() => {
+  const now = vietnamMinute();
+  if (now === shownMinute || document.querySelector("dialog[open]")) return;
+  const before = shownMinute;
+  shownMinute = now;
+  $("when").options[0].textContent = `Bây giờ (${clock(now)})`;
+  if ($("when").value === "now" && service.all().some((r) => isOpenAt(r, before) !== isOpenAt(r, now))) refresh();
+}, 20000);
 $("sort").onchange = $("k").onchange = refresh;
 $("showTree").onchange = drawMap;
 $("suggest").onclick = openWheel;

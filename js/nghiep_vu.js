@@ -32,12 +32,38 @@ function parsePrice(text) {
   return nums.length ? [Math.min(...nums), Math.max(...nums)] : [0, 0];
 }
 
+// ---------- Giờ mở cửa ----------
+// Lưu bằng số phút tính từ 0 giờ. Mở cả ngày: 0 đến 1440. Chưa rõ giờ: null.
+// "7:00 – 21:30" -> [420, 1290]
+function parseHours(text) {
+  if (normalize(text || "").includes("ca ngay")) return [0, 1440];
+  const t = [...String(text || "").matchAll(/(\d{1,2}):(\d{2})/g)].map((m) => Number(m[1]) * 60 + Number(m[2]));
+  return t.length >= 2 ? [t[0], t[1]] : [null, null];
+}
+// Quán có mở cửa tại phút thứ "minute" trong ngày không. O(1)
+function isOpenAt(r, minute) {
+  if (r.open === null) return true; // chưa rõ giờ thì vẫn hiển thị
+  if (r.open < r.close) return minute >= r.open && minute < r.close;
+  return minute >= r.open || minute < r.close; // mở qua nửa đêm, ví dụ 17:00 – 02:00
+}
+// Số phút trong ngày theo giờ Việt Nam, kể cả khi máy đặt múi giờ khác
+function vietnamMinute(date = new Date()) {
+  return (date.getUTCHours() * 60 + date.getUTCMinutes() + 7 * 60) % 1440;
+}
+
 function makeRestaurant(d) {
+  const minutes = (x) => (x === null || x === undefined || x === "" ? null : Number(x));
   const r = {
     id: String(d.id), name: String(d.name ?? "").trim(), category: d.category,
     lat: Number(d.lat), lon: Number(d.lon), rating: Number(d.rating),
     priceMin: Number(d.priceMin || 0), priceMax: Number(d.priceMax || 0), platforms: [...d.platforms],
+    open: minutes(d.open), close: minutes(d.close),
   };
+  if ((r.open === null) !== (r.close === null)) throw new Error("Nhập đủ giờ mở và giờ đóng cửa, hoặc để trống cả hai");
+  if (r.open !== null) {
+    if (!(r.open >= 0 && r.open < 1440) || !(r.close >= 0 && r.close <= 1440)) throw new Error("Giờ mở cửa không hợp lệ");
+    if (r.open === r.close) { r.open = 0; r.close = 1440; } // cùng một giờ nghĩa là mở cả ngày
+  }
   if (!r.name) throw new Error("Nhập tên quán");
   if (!CATEGORIES.includes(r.category)) throw new Error("Chọn loại món");
   if (!(Math.abs(r.lat) <= 90) || !(Math.abs(r.lon) <= 180)) throw new Error("Tọa độ không hợp lệ");
@@ -80,18 +106,19 @@ const round1 = (x) => Math.round(x * 10) / 10;
 
 class MultiSourceLoader {
   static fromGrab(d) {
-    const [lo, hi] = parsePrice(d.priceRange);
+    const [lo, hi] = parsePrice(d.priceRange), [open, close] = parseHours(d.openingHours);
     return { id: "G" + d.merchantID, name: d.name, category: mapCategory(d.cuisine), lat: d.latlng.latitude,
-      lon: d.latlng.longitude, rating: d.rating, priceMin: lo, priceMax: hi, platforms: ["GrabFood"] };
+      lon: d.latlng.longitude, rating: d.rating, priceMin: lo, priceMax: hi, platforms: ["GrabFood"], open, close };
   }
   static fromShopee(d) { // nguồn này chấm theo thang 10
+    const [open, close] = parseHours(`${d.open_time}-${d.close_time}`);
     return { id: "S" + d.delivery_id, name: d.restaurant_name, category: mapCategory(d.category_name), lat: d.position.lat,
-      lon: d.position.lng, rating: round1(d.rating_10 / 2), priceMin: d.min_price, priceMax: d.max_price, platforms: ["ShopeeFood"] };
+      lon: d.position.lng, rating: round1(d.rating_10 / 2), priceMin: d.min_price, priceMax: d.max_price, platforms: ["ShopeeFood"], open, close };
   }
   static fromGmaps(d) {
-    const [lo, hi] = parsePrice(d.price_text);
+    const [lo, hi] = parsePrice(d.price_text), [open, close] = parseHours(d.hours);
     return { id: "M" + d.place_id, name: d.title, category: mapCategory(d.type), lat: d.location[0],
-      lon: d.location[1], rating: d.stars, priceMin: lo, priceMax: hi, platforms: ["Google Maps"] };
+      lon: d.location[1], rating: d.stars, priceMin: lo, priceMax: hi, platforms: ["Google Maps"], open, close };
   }
   static load({ grab, shopee, gmaps }) {
     const records = [], errors = [];
@@ -119,6 +146,7 @@ class MultiSourceLoader {
       best.scores.push(r.rating);
       best.rating = round1(best.scores.reduce((s, x) => s + x, 0) / best.scores.length);
       if (best.category === "Khác") best.category = r.category;
+      if (best.open === null) { best.open = r.open; best.close = r.close; }
       if (r.priceMax > 0) {
         best.priceMin = best.priceMax ? Math.min(best.priceMin, r.priceMin) : r.priceMin;
         best.priceMax = Math.max(best.priceMax, r.priceMax);
@@ -154,8 +182,15 @@ class RestaurantService {
     this.history = new LinkedList();
     for (const h of storage.get("lich_su") || []) this.history.addFirst(h);
     const saved = storage.get("quan_an");
-    if (saved) this._index(saved.map(makeRestaurant));
+    if (saved) this._index(this._addHours(saved).map(makeRestaurant));
     else this.reset();
+  }
+  // Dữ liệu lưu từ bản cũ chưa có giờ mở cửa: lấy bổ sung từ 3 nguồn theo mã quán
+  _addHours(saved) {
+    if (saved.every((r) => r.open !== undefined)) return saved;
+    const source = new HashTable();
+    for (const r of MultiSourceLoader.load(this.sources).items) source.put(r.id, r);
+    return saved.map((r) => (r.open !== undefined ? r : { ...r, open: source.get(r.id)?.open, close: source.get(r.id)?.close }));
   }
   reset() { // nạp lại từ 3 nguồn
     this.replaceAll(MultiSourceLoader.load(this.sources).items);
@@ -190,15 +225,19 @@ class RestaurantService {
   all() { return this.byId.values().sort((a, b) => (a.id < b.id ? -1 : 1)); }
   get(id) { return this.byId.get(id); }
 
-  // KD-Tree lấy quán trong bán kính, bảng băm lọc món / nền tảng
-  search(lat, lon, km, category = "", platform = "") {
+  // KD-Tree lấy quán trong bán kính, bảng băm lọc món / nền tảng,
+  // sau đó bỏ các quán đóng cửa tại phút "minute" (null = không xét giờ)
+  search(lat, lon, km, category = "", platform = "", minute = null) {
     let found = this.tree.queryRadius(lat, lon, km);
     for (const key of [category && "món:" + category, platform && "app:" + platform]) {
       if (!key) continue;
       const ids = this.index.get(key);
       found = ids ? found.filter((f) => ids.has(f.r.id)) : [];
     }
-    return found;
+    if (minute === null) return found;
+    const open = found.filter((f) => isOpenAt(f.r, minute));
+    this.closedCount = found.length - open.length;
+    return open;
   }
 
   add(data) {
@@ -269,4 +308,4 @@ function benchmark(n, queries = 300) {
 }
 
 if (typeof module !== "undefined")
-  module.exports = { normalize, mapCategory, parsePrice, nameSimilarity, makeRestaurant, MultiSourceLoader, rouletteSelect, rouletteWeight, RestaurantService, linearSearch, benchmark };
+  module.exports = { normalize, mapCategory, parsePrice, parseHours, isOpenAt, vietnamMinute, nameSimilarity, makeRestaurant, MultiSourceLoader, rouletteSelect, rouletteWeight, RestaurantService, linearSearch, benchmark };

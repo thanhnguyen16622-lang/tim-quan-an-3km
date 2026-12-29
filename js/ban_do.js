@@ -65,7 +65,7 @@ function leafletMap(el, onPick, onSelect) {
         const chosen = r.id === v.chosenId;
         markers[r.id] = L.circleMarker([r.lat, r.lon], { radius: chosen ? 13 : 7, weight: chosen ? 4 : 1.5, bubblingMouseEvents: false,
           color: chosen ? "#c8161d" : "#fff", fillColor: chosen ? "#ffd21f" : COLORS[r.category], fillOpacity: 1 })
-          .bindPopup(`<b>${escapeHtml(r.name)}</b><br>${escapeHtml(r.category)}, ${r.rating}/5 điểm<br>Cách ${distance.toFixed(2)} km, giá ${priceText(r)}<br>${escapeHtml(r.platforms.join(", "))}`)
+          .bindPopup(`<b>${escapeHtml(r.name)}</b><br>${escapeHtml(r.category)}, ${r.rating}/5 điểm<br>Cách ${distance.toFixed(2)} km, giá ${priceText(r)}<br>Mở cửa ${hoursText(r)}<br>${escapeHtml(r.platforms.join(", "))}`)
           .on("click", () => onSelect(r.id)).addTo(layer);
       }
       L.marker([v.lat, v.lon], { title: "Vị trí của bạn", interactive: false }).addTo(layer);
