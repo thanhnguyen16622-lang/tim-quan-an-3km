@@ -1,7 +1,8 @@
 // Chạy: node tests/kiem_thu.js
 const assert = require("assert");
 const C = require("../js/ctdl.js"), N = require("../js/nghiep_vu.js"), OSM = require("../js/quan_osm.js");
-const data = { osm: OSM };
+const EXTRA = require("../js/gio_bo_sung.js");
+const data = { osm: OSM, extraHours: EXTRA };
 const ids = (v) => v.map((f) => f.r.id).sort().join();
 let ok = 0;
 const test = (name, f) => { f(); ok++; console.log("Đạt:", name); };
@@ -139,6 +140,15 @@ test("Giờ mở cửa", () => {
     assert(known.length === f.length - s.guessCount && known.every((x) => x.r.week));
     console.log(`   Bến Thành ${h} giờ: ${known.length} quán có giờ chính xác, ${s.guessCount} ước tính, ẩn ${s.closedCount}`);
   }
+});
+test("Giờ bổ sung", () => {
+  const items = N.MultiSourceLoader.load(data).items;
+  for (const [id, [hours, src]] of Object.entries(EXTRA)) {
+    const o = OSM.find((x) => x.id === id), r = items.find((x) => x.id === id);
+    assert(o && !o.opening_hours && r && N.parseHours(hours) && src, id); // chỉ bổ sung cho quán chưa có giờ
+    assert(r.hours === hours && r.hoursSrc === src && r.week, id);
+  }
+  console.log(`   ${Object.keys(EXTRA).length} quán được bổ sung giờ, tổng ${items.filter((r) => r.week).length} quán có giờ`);
 });
 test("Giờ ước tính", () => {
   const items = N.MultiSourceLoader.load(data).items, known = items.filter((r) => r.week);
