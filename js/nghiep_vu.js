@@ -2,8 +2,8 @@
 "use strict";
 if (typeof module !== "undefined") Object.assign(globalThis, require("./ctdl.js"));
 
-const PLATFORMS = ["GrabFood", "ShopeeFood", "Google Maps"];
-const CATEGORIES = ["Cơm", "Bún/Phở", "Đồ uống", "Fastfood", "Lẩu/Nướng", "Ăn vặt", "Khác"];
+const PLATFORMS = ["GrabFood", "ShopeeFood", "beFood", "Google Maps"];
+const CATEGORIES = ["Cơm", "Bún/Phở", "Đồ uống", "Fastfood", "Lẩu/Nướng", "Hải sản", "Món chay", "Món nước ngoài", "Ăn vặt/Bánh", "Khác"];
 
 // ---------- Chuẩn hóa ----------
 // "Phở Bò!" -> "pho bo"
@@ -12,18 +12,38 @@ function normalize(text) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 }
 
+// Từ khóa nhận biết loại món, xét theo thứ tự từ trên xuống
 const CATEGORY_RULES = [
-  ["Đồ uống", ["tra sua", "ca phe", "cafe", "coffee", "do uong", "drink", "bubble tea", "juice"]],
-  ["Fastfood", ["fastfood", "fast food", "ga ran", "burger", "pizza", "hamburger"]],
-  ["Lẩu/Nướng", ["lau", "nuong", "hot pot", "hotpot", "barbecue", "bbq"]],
-  ["Ăn vặt", ["an vat", "snack", "banh trang", "che", "dessert"]],
-  ["Bún/Phở", ["bun", "pho", "noodle", "noodles", "hu tieu", "mi"]],
-  ["Cơm", ["com", "rice"]],
+  ["Món chay", ["chay", "vegetarian", "vegan", "plant-based"]],
+  ["Đồ uống", ["trà sữa", "trà chanh", "trà đào", "tiệm trà", "cà phê", "cafe", "café", "coffee", "coffee shop", "đồ uống", "drink", "tea", "bubble tea", "juice", "smoothie", "sinh tố", "nước ép"]],
+  ["Fastfood", ["fastfood", "fast food", "gà rán", "burger", "hamburger", "pizza", "pizzeria", "kfc", "lotteria", "jollibee", "mcdonald's", "popeyes", "sandwich", "fried chicken", "chicken"]],
+  ["Ăn vặt/Bánh", ["bánh mì"]],
+  ["Bún/Phở", ["bún", "phở", "mì", "miến", "hủ tiếu", "hủ tíu", "bánh canh", "noodle", "noodles"]],
+  ["Lẩu/Nướng", ["lẩu", "nướng", "hot pot", "hotpot", "barbecue", "bbq", "grill"]],
+  ["Hải sản", ["hải sản", "ốc", "cua", "ghẹ", "seafood", "fish"]],
+  ["Cơm", ["cơm", "rice"]],
+  ["Món nước ngoài", ["japanese", "sushi", "ramen", "korean", "chinese", "cantonese", "taiwanese", "thai", "indian", "italian", "pasta", "french", "american", "mexican", "western", "german", "mediterranean", "international", "steak", "steak house", "beef bowl", "bistro"]],
+  ["Ăn vặt/Bánh", ["ăn vặt", "snack", "bánh", "chè", "kem", "bakery", "cake", "dessert", "ice cream", "crepe", "pancake"]],
 ];
+const PLAIN_SKIP = ["mi", "che", "oc"]; // bỏ dấu xong dễ nhầm với từ khác
+const words = (t) => ` ${t.toLowerCase().normalize("NFC").replace(/[_;,./()\-–|&"“”]+/g, " ").replace(/\s+/g, " ").trim()} `;
 function mapCategory(raw) {
-  const t = ` ${normalize(raw)} `;
-  const rule = CATEGORY_RULES.find(([, words]) => words.some((w) => t.includes(` ${w} `)));
+  const text = words(String(raw || ""));
+  // Tên có dấu thì so có dấu, để "Phố" không bị hiểu thành "Phở"
+  const plain = normalize(text) === text.replace(/[^a-z0-9]+/g, " ").trim();
+  const flat = ` ${normalize(text)} `;
+  const hit = (w) => text.includes(words(w)) ||
+    (plain && !PLAIN_SKIP.includes(normalize(w)) && flat.includes(` ${normalize(w)} `));
+  const rule = CATEGORY_RULES.find(([, list]) => list.some(hit));
   return rule ? rule[0] : "Khác";
+}
+// Quán từ OpenStreetMap: xét tên quán, rồi loại món được ghi, rồi loại địa điểm
+function osmCategory(d) {
+  for (const text of [d.name, d.cuisine]) {
+    const c = mapCategory(text);
+    if (c !== "Khác") return c;
+  }
+  return { cafe: "Đồ uống", fast_food: "Fastfood", ice_cream: "Ăn vặt/Bánh", bakery: "Ăn vặt/Bánh" }[d.amenity] || "Khác";
 }
 
 // "30.000đ - 55.000đ" -> [30000, 55000]
@@ -33,43 +53,80 @@ function parsePrice(text) {
 }
 
 // ---------- Giờ mở cửa ----------
-// Lưu bằng số phút tính từ 0 giờ. Mở cả ngày: 0 đến 1440. Chưa rõ giờ: null.
-// "7:00 – 21:30" -> [420, 1290]
+const DAYS = ["mo", "tu", "we", "th", "fr", "sa", "su"]; // thứ Hai = 0 ... Chủ nhật = 6
+
+// "Mo-Fr" -> [0,1,2,3,4]; "Fr-Mo" -> [4,5,6,0]; "Sa,Su" -> [5,6]
+function parseDays(text) {
+  const out = [];
+  for (const part of text.split(",").filter(Boolean)) {
+    const [a, b = a] = part.split("-").map((d) => DAYS.indexOf(d));
+    for (let d = a; ; d = (d + 1) % 7) { out.push(d); if (d === b) break; }
+  }
+  return out;
+}
+// Đọc giờ mở cửa dạng "Mo-Fr 07:00-14:00,16:00-21:00; Sa,Su 08:00-22:00", "07:00-22:00" hoặc "24/7".
+// Trả về lịch 7 ngày, mỗi ngày là các khoảng [phút mở, phút đóng]; đóng sau nửa đêm thì phút đóng > 1440.
+// Không đọc được thì trả về null (chưa rõ giờ).
 function parseHours(text) {
-  if (normalize(text || "").includes("ca ngay")) return [0, 1440];
-  const t = [...String(text || "").matchAll(/(\d{1,2}):(\d{2})/g)].map((m) => Number(m[1]) * 60 + Number(m[2]));
-  return t.length >= 2 ? [t[0], t[1]] : [null, null];
+  let t = String(text || "").toLowerCase().trim();
+  if (!t) return null;
+  if (t === "24/7") return DAYS.map(() => [[0, 1440]]);
+  if ((t.match(/"/g) || []).length > 2) return null;
+  t = t.replace(/(open)?\s*"[^"]*"/g, "").replace(/[–—]/g, "-").replace(/&/g, ",")
+    .replace(/\b(mo|tu|we|th|fr|sa|su)[a-z]+/g, "$1").replace(/,\s*ph\b|\bph\b,?/g, "")
+    .replace(/(\d{1,2})h:?(\d{2})?/g, (_, h, m) => `${h}:${m || "00"}`)
+    .replace(/\s*([-,;:])\s*/g, "$1").replace(/\s+/g, " ").replace(/^,|[,;]+$/g, "").trim();
+  const day = "(?:mo|tu|we|th|fr|sa|su)", days = `${day}(?:-${day})?(?:,${day}(?:-${day})?)*`;
+  const time = "\\d{1,2}:\\d{2}-\\d{1,2}:\\d{2}\\+?", times = `${time}(?:,${time})*`;
+  const rule = new RegExp(`^(?:(${days}) ?)?(?:(${times})|(off|closed))(?=$|[;, ])`);
+  const week = DAYS.map(() => []);
+  for (let replace = true; t;) {
+    const m = t.match(rule);
+    if (!m) return null;
+    const list = m[1] ? parseDays(m[1]) : [0, 1, 2, 3, 4, 5, 6];
+    const ranges = (m[2] ? m[2].split(",") : []).map((x) => {
+      const [h1, m1, h2, m2] = x.match(/\d+/g).map(Number);
+      const open = h1 * 60 + m1, close = h2 * 60 + m2;
+      return [open, close > open ? close : close + 1440];
+    });
+    if (ranges.some(([a, b]) => a >= 1440 || b > 2880)) return null;
+    // Sau dấu ";" là luật thay thế, sau dấu "," là luật bổ sung
+    for (const d of list) week[d] = replace ? ranges : [...week[d], ...ranges];
+    const rest = t.slice(m[0].length);
+    replace = rest[0] === ";";
+    t = rest.replace(/^[;, ]+/, "");
+  }
+  return week;
 }
-// Quán có mở cửa tại phút thứ "minute" trong ngày không. O(1)
-function isOpenAt(r, minute) {
-  if (r.open === null) return true; // chưa rõ giờ thì vẫn hiển thị
-  if (r.open < r.close) return minute >= r.open && minute < r.close;
-  return minute >= r.open || minute < r.close; // mở qua nửa đêm, ví dụ 17:00 – 02:00
+// Quán có mở cửa vào thời điểm { day, minute } không
+function isOpenAt(r, { day, minute }) {
+  if (!r.week) return true; // chưa rõ giờ thì vẫn hiển thị
+  const within = (list, m) => list.some(([a, b]) => a <= m && m < b);
+  return within(r.week[day], minute) || within(r.week[(day + 6) % 7], minute + 1440); // ca mở từ tối hôm trước
 }
-// Số phút trong ngày theo giờ Việt Nam, kể cả khi máy đặt múi giờ khác
-function vietnamMinute(date = new Date()) {
-  return (date.getUTCHours() * 60 + date.getUTCMinutes() + 7 * 60) % 1440;
+// Thứ và phút trong ngày theo giờ Việt Nam, kể cả khi máy đặt múi giờ khác
+function vietnamNow(date = new Date()) {
+  const t = new Date(date.getTime() + 7 * 3600e3);
+  return { day: (t.getUTCDay() + 6) % 7, minute: t.getUTCHours() * 60 + t.getUTCMinutes() };
 }
 
+// ---------- Quán ăn ----------
 function makeRestaurant(d) {
-  const minutes = (x) => (x === null || x === undefined || x === "" ? null : Number(x));
   const r = {
     id: String(d.id), name: String(d.name ?? "").trim(), category: d.category,
-    lat: Number(d.lat), lon: Number(d.lon), rating: Number(d.rating),
-    priceMin: Number(d.priceMin || 0), priceMax: Number(d.priceMax || 0), platforms: [...d.platforms],
-    open: minutes(d.open), close: minutes(d.close),
+    lat: Number(d.lat), lon: Number(d.lon),
+    rating: d.rating === null || d.rating === undefined || d.rating === "" ? null : Number(d.rating), // null = chưa có điểm
+    priceMin: Number(d.priceMin || 0), priceMax: Number(d.priceMax || 0), // 0 = chưa rõ giá
+    platforms: [...(d.platforms || [])], hours: String(d.hours || ""), addr: String(d.addr || ""),
   };
-  if ((r.open === null) !== (r.close === null)) throw new Error("Nhập đủ giờ mở và giờ đóng cửa, hoặc để trống cả hai");
-  if (r.open !== null) {
-    if (!(r.open >= 0 && r.open < 1440) || !(r.close >= 0 && r.close <= 1440)) throw new Error("Giờ mở cửa không hợp lệ");
-    if (r.open === r.close) { r.open = 0; r.close = 1440; } // cùng một giờ nghĩa là mở cả ngày
-  }
   if (!r.name) throw new Error("Nhập tên quán");
   if (!CATEGORIES.includes(r.category)) throw new Error("Chọn loại món");
   if (!(Math.abs(r.lat) <= 90) || !(Math.abs(r.lon) <= 180)) throw new Error("Tọa độ không hợp lệ");
-  if (!(r.rating >= 0 && r.rating <= 5)) throw new Error("Điểm phải từ 0 đến 5");
+  if (r.rating !== null && !(r.rating >= 0 && r.rating <= 5)) throw new Error("Điểm phải từ 0 đến 5");
   if (!(r.priceMin >= 0) || !(r.priceMax >= r.priceMin)) throw new Error("Giá cao nhất phải lớn hơn hoặc bằng giá thấp nhất");
-  if (!r.platforms.length || r.platforms.some((p) => !PLATFORMS.includes(p))) throw new Error("Chọn ít nhất một nền tảng");
+  if (r.platforms.some((p) => !PLATFORMS.includes(p))) throw new Error("Nền tảng không hợp lệ");
+  // Lịch 7 ngày tính sẵn từ "hours", không ghi ra tệp khi lưu
+  Object.defineProperty(r, "week", { value: parseHours(r.hours), enumerable: false });
   return Object.freeze(r);
 }
 
@@ -104,49 +161,61 @@ function nameSimilarity(n1, n2) {
 
 const round1 = (x) => Math.round(x * 10) / 10;
 
+// Nạp nhiều nguồn, mỗi nguồn một cấu trúc khác nhau, đưa về cùng một dạng rồi khử trùng lặp.
+// Bản này dùng nguồn OpenStreetMap; các bộ chuyển đổi còn lại dành cho dữ liệu nhóm tự thu thập hợp lệ.
 class MultiSourceLoader {
+  static fromOsm(d) {
+    return { id: d.id, name: d.name, category: osmCategory(d), lat: d.lat, lon: d.lon, hours: d.opening_hours, addr: d.addr };
+  }
   static fromGrab(d) {
-    const [lo, hi] = parsePrice(d.priceRange), [open, close] = parseHours(d.openingHours);
+    const [lo, hi] = parsePrice(d.priceRange);
     return { id: "G" + d.merchantID, name: d.name, category: mapCategory(d.cuisine), lat: d.latlng.latitude,
-      lon: d.latlng.longitude, rating: d.rating, priceMin: lo, priceMax: hi, platforms: ["GrabFood"], open, close };
+      lon: d.latlng.longitude, rating: d.rating, priceMin: lo, priceMax: hi, platforms: ["GrabFood"], hours: d.openingHours };
   }
   static fromShopee(d) { // nguồn này chấm theo thang 10
-    const [open, close] = parseHours(`${d.open_time}-${d.close_time}`);
     return { id: "S" + d.delivery_id, name: d.restaurant_name, category: mapCategory(d.category_name), lat: d.position.lat,
-      lon: d.position.lng, rating: round1(d.rating_10 / 2), priceMin: d.min_price, priceMax: d.max_price, platforms: ["ShopeeFood"], open, close };
+      lon: d.position.lng, rating: round1(d.rating_10 / 2), priceMin: d.min_price, priceMax: d.max_price, platforms: ["ShopeeFood"], hours: d.hours };
   }
   static fromGmaps(d) {
-    const [lo, hi] = parsePrice(d.price_text), [open, close] = parseHours(d.hours);
+    const [lo, hi] = parsePrice(d.price_text);
     return { id: "M" + d.place_id, name: d.title, category: mapCategory(d.type), lat: d.location[0],
-      lon: d.location[1], rating: d.stars, priceMin: lo, priceMax: hi, platforms: ["Google Maps"], open, close };
+      lon: d.location[1], rating: d.stars, priceMin: lo, priceMax: hi, platforms: ["Google Maps"], hours: d.hours };
   }
-  static load({ grab, shopee, gmaps }) {
+  static load({ osm = [], grab = [], shopee = [], gmaps = [] }) {
     const records = [], errors = [];
-    for (const [rows, convert] of [[grab, this.fromGrab], [shopee, this.fromShopee], [gmaps, this.fromGmaps]])
+    for (const [rows, convert] of [[osm, this.fromOsm], [grab, this.fromGrab], [shopee, this.fromShopee], [gmaps, this.fromGmaps]])
       rows.forEach((row, i) => {
         try { records.push(makeRestaurant(convert(row))); }
         catch (e) { errors.push(`Bản ghi ${i + 1}: ${e.message}`); }
       });
     return { records: records.length, errors, items: this.deduplicate(records) };
   }
-  // Gộp quán ở các nền tảng khác nhau nếu cách < 30 m và tên giống >= 0,8. O(N²)
+  // Gộp các bản ghi của cùng một quán: cách nhau dưới 30 m và tên giống nhau.
+  // Khác nền tảng: tên giống từ 0,8. Cùng nguồn: phải giống từ 0,95 (một quán bị ghi hai lần).
+  // KD-Tree chỉ lấy các quán lân cận để so, nên trung bình O(N·√N) thay vì O(N²).
   static deduplicate(records) {
-    const out = [];
+    const tree = new RestaurantKDTree(), out = [];
     for (const r of records) {
       let best = null, bestSim = 0;
-      for (const m of out) {
-        if (Math.abs(r.lat - m.lat) > 0.03 / 111) continue; // loại nhanh
-        if (r.platforms.some((p) => m.platforms.includes(p))) continue;
-        if (haversine(r.lat, r.lon, m.lat, m.lon) >= 0.03) continue;
+      for (const { r: m } of tree.queryRadius(r.lat, r.lon, 0.03)) {
+        const cross = r.platforms.length && m.platforms.length && !r.platforms.some((p) => m.platforms.includes(p));
         const sim = nameSimilarity(r.name, m.name);
-        if (sim >= 0.8 && sim > bestSim) { best = m; bestSim = sim; }
+        if (sim >= (cross ? 0.8 : 0.95) && sim > bestSim) { best = m; bestSim = sim; }
       }
-      if (!best) { out.push({ ...r, platforms: [...r.platforms], scores: [r.rating] }); continue; }
-      best.platforms.push(...r.platforms);
-      best.scores.push(r.rating);
-      best.rating = round1(best.scores.reduce((s, x) => s + x, 0) / best.scores.length);
+      if (!best) {
+        const copy = { ...r, platforms: [...r.platforms], scores: r.rating === null ? [] : [r.rating] };
+        out.push(copy);
+        tree.insert(copy);
+        continue;
+      }
+      best.platforms = [...new Set([...best.platforms, ...r.platforms])];
+      if (r.rating !== null) {
+        best.scores.push(r.rating);
+        best.rating = round1(best.scores.reduce((s, x) => s + x, 0) / best.scores.length);
+      }
       if (best.category === "Khác") best.category = r.category;
-      if (best.open === null) { best.open = r.open; best.close = r.close; }
+      best.hours ||= r.hours;
+      best.addr ||= r.addr;
       if (r.priceMax > 0) {
         best.priceMin = best.priceMax ? Math.min(best.priceMin, r.priceMin) : r.priceMin;
         best.priceMax = Math.max(best.priceMax, r.priceMax);
@@ -157,7 +226,9 @@ class MultiSourceLoader {
 }
 
 // ---------- Gợi ý ngẫu nhiên có trọng số ----------
-const rouletteWeight = (f) => Math.max(f.r.rating, 0.1) ** 2 / (1 + f.distance);
+// Trọng số = điểm² / (1 + khoảng cách). Quán chưa có điểm được tính 3 điểm (mức giữa),
+// nên khi chưa ai chấm điểm thì quán càng gần càng dễ trúng.
+const rouletteWeight = (f) => Math.max(f.r.rating ?? 3, 0.1) ** 2 / (1 + f.distance);
 function rouletteSelect(items, random = Math.random) { // O(n)
   if (!items.length) return null;
   const total = items.reduce((s, f) => s + rouletteWeight(f), 0);
@@ -182,18 +253,12 @@ class RestaurantService {
     this.history = new LinkedList();
     for (const h of storage.get("lich_su") || []) this.history.addFirst(h);
     const saved = storage.get("quan_an");
-    if (saved) this._index(this._addHours(saved).map(makeRestaurant));
-    else this.reset();
+    this._index(saved ? saved.map(makeRestaurant) : MultiSourceLoader.load(sources).items);
   }
-  // Dữ liệu lưu từ bản cũ chưa có giờ mở cửa: lấy bổ sung từ 3 nguồn theo mã quán
-  _addHours(saved) {
-    if (saved.every((r) => r.open !== undefined)) return saved;
-    const source = new HashTable();
-    for (const r of MultiSourceLoader.load(this.sources).items) source.put(r.id, r);
-    return saved.map((r) => (r.open !== undefined ? r : { ...r, open: source.get(r.id)?.open, close: source.get(r.id)?.close }));
-  }
-  reset() { // nạp lại từ 3 nguồn
-    this.replaceAll(MultiSourceLoader.load(this.sources).items);
+  reset() { // bỏ mọi chỉnh sửa, nạp lại từ nguồn
+    this._index(MultiSourceLoader.load(this.sources).items);
+    this.undoStack.clear();
+    this.storage.set("quan_an", null);
   }
   replaceAll(items) {
     this._index(items);
@@ -225,19 +290,20 @@ class RestaurantService {
   all() { return this.byId.values().sort((a, b) => (a.id < b.id ? -1 : 1)); }
   get(id) { return this.byId.get(id); }
 
-  // KD-Tree lấy quán trong bán kính, bảng băm lọc món / nền tảng,
-  // sau đó bỏ các quán đóng cửa tại phút "minute" (null = không xét giờ)
-  search(lat, lon, km, category = "", platform = "", minute = null) {
+  // KD-Tree lấy quán trong bán kính, bảng băm lọc món / nền tảng, sau đó bỏ các quán
+  // đóng cửa tại thời điểm "when" (null = không xét giờ). knownOnly: bỏ cả quán chưa rõ giờ.
+  search(lat, lon, km, category = "", platform = "", when = null, knownOnly = false) {
     let found = this.tree.queryRadius(lat, lon, km);
     for (const key of [category && "món:" + category, platform && "app:" + platform]) {
       if (!key) continue;
       const ids = this.index.get(key);
       found = ids ? found.filter((f) => ids.has(f.r.id)) : [];
     }
-    if (minute === null) return found;
-    const open = found.filter((f) => isOpenAt(f.r, minute));
+    if (!when) return found;
+    const open = found.filter((f) => isOpenAt(f.r, when));
     this.closedCount = found.length - open.length;
-    return open;
+    this.unknownCount = open.filter((f) => !f.r.week).length;
+    return knownOnly ? open.filter((f) => f.r.week) : open;
   }
 
   add(data) {
@@ -308,4 +374,4 @@ function benchmark(n, queries = 300) {
 }
 
 if (typeof module !== "undefined")
-  module.exports = { normalize, mapCategory, parsePrice, parseHours, isOpenAt, vietnamMinute, nameSimilarity, makeRestaurant, MultiSourceLoader, rouletteSelect, rouletteWeight, RestaurantService, linearSearch, benchmark };
+  module.exports = { normalize, mapCategory, osmCategory, parsePrice, parseHours, isOpenAt, vietnamNow, nameSimilarity, makeRestaurant, MultiSourceLoader, rouletteSelect, rouletteWeight, RestaurantService, linearSearch, benchmark };

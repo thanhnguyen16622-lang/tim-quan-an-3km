@@ -143,7 +143,7 @@ class RestaurantKDTree {
   splitLines(low, high, maxDepth) {
     const lines = [];
     const walk = (n, lo, hi, depth) => {
-      if (!n || depth >= maxDepth) return;
+      if (!n || depth >= maxDepth || lo[0] > hi[0] || lo[1] > hi[1]) return;
       const a = n.axis, v = n.point[a];
       if (v > lo[a] && v < hi[a]) {
         const from = [...lo], to = [...hi];
@@ -200,11 +200,12 @@ class MinHeap {
   }
 }
 
+const scoreOf = (r) => r.rating ?? -1; // quán chưa có điểm xếp sau
 const nearerFirst = (a, b) =>
   a.distance !== b.distance ? a.distance < b.distance
-    : a.r.rating !== b.r.rating ? a.r.rating > b.r.rating : a.r.id < b.r.id;
+    : scoreOf(a.r) !== scoreOf(b.r) ? scoreOf(a.r) > scoreOf(b.r) : a.r.id < b.r.id;
 const betterFirst = (a, b) =>
-  a.r.rating !== b.r.rating ? a.r.rating > b.r.rating
+  scoreOf(a.r) !== scoreOf(b.r) ? scoreOf(a.r) > scoreOf(b.r)
     : a.distance !== b.distance ? a.distance < b.distance : a.r.id < b.r.id;
 
 // Lấy K quán đứng đầu. O(n + K log n)

@@ -2,7 +2,7 @@
 "use strict";
 
 const COLORS = { "Cơm": "#c2410c", "Bún/Phở": "#15803d", "Đồ uống": "#1d4ed8", "Fastfood": "#be123c",
-  "Lẩu/Nướng": "#7e22ce", "Ăn vặt": "#a16207", "Khác": "#475569" };
+  "Lẩu/Nướng": "#7e22ce", "Hải sản": "#0e7490", "Món chay": "#4d7c0f", "Món nước ngoài": "#c026a3", "Ăn vặt/Bánh": "#a16207", "Khác": "#475569" };
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 // view = { lat, lon, km, found, chosenId, lines }
@@ -49,7 +49,7 @@ function addBasemap(map, el) {
 }
 
 function leafletMap(el, onPick, onSelect) {
-  const map = L.map(el).setView([10.8506, 106.7719], 14);
+  const map = L.map(el, { preferCanvas: true }).setView([10.8506, 106.7719], 14);
   addBasemap(map, el);
   const layer = L.layerGroup().addTo(map);
   let markers = {}, lastArea = "";
@@ -65,7 +65,7 @@ function leafletMap(el, onPick, onSelect) {
         const chosen = r.id === v.chosenId;
         markers[r.id] = L.circleMarker([r.lat, r.lon], { radius: chosen ? 13 : 7, weight: chosen ? 4 : 1.5, bubblingMouseEvents: false,
           color: chosen ? "#c8161d" : "#fff", fillColor: chosen ? "#ffd21f" : COLORS[r.category], fillOpacity: 1 })
-          .bindPopup(`<b>${escapeHtml(r.name)}</b><br>${escapeHtml(r.category)}, ${r.rating}/5 điểm<br>Cách ${distance.toFixed(2)} km, giá ${priceText(r)}<br>Mở cửa ${hoursText(r)}<br>${escapeHtml(r.platforms.join(", "))}`)
+          .bindPopup(() => popupHtml(r, distance))
           .on("click", () => onSelect(r.id)).addTo(layer);
       }
       L.marker([v.lat, v.lon], { title: "Vị trí của bạn", interactive: false }).addTo(layer);
