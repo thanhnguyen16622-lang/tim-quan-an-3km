@@ -48,7 +48,7 @@ test("Chuẩn hóa, so tên, phân loại món", () => {
   assert(N.nameSimilarity("Quán Cơm Tấm Cô Ba", "COM TAM CO BA - Thủ Đức") >= 0.8);
   assert(N.nameSimilarity("Quán Cơm A", "Quán Cơm B") < 0.8);
   assert.deepEqual(N.parsePrice("30.000đ - 55.000đ"), [30000, 55000]);
-  const want = { "Phở Hòa": "Bún/Phở", "Pho 24": "Bún/Phở", "Góc Phố": "Khác", "Cơm chay An Lạc": "Món chay", "Com Tam Moc": "Cơm",
+  const want = { "Phở Hòa": "Bún/Phở", "Pho 24": "Bún/Phở", "Góc Phố": "", "Căn tin A": "Khác", "Dairy Queen": "Ăn vặt/Bánh", "Cơm chay An Lạc": "Món chay", "Com Tam Moc": "Cơm",
     "Highlands Coffee": "Đồ uống", "KFC": "Fastfood", "Quán ốc 879": "Hải sản", "Bánh Mì Hồng Hoa": "Ăn vặt/Bánh", "Bún thịt nướng": "Bún/Phở" };
   for (const [name, c] of Object.entries(want)) assert.equal(N.mapCategory(name), c, name);
   assert.equal(N.osmCategory({ name: "Hoàng Yến", cuisine: "japanese", amenity: "restaurant" }), "Món nước ngoài");
@@ -138,7 +138,7 @@ test("Giờ mở cửa", () => {
     assert(f.length + s.closedCount === any && f.every((x) => N.isOpenAt(x.r, when)));
     const known = s.search(10.7725, 106.698, 3, "", "", when, true);
     assert(known.length === f.length - s.guessCount && known.every((x) => x.r.week));
-    console.log(`   Bến Thành ${h} giờ: ${known.length} quán có giờ chính xác, ${s.guessCount} ước tính, ẩn ${s.closedCount}`);
+    console.log(`   Bến Thành ${h} giờ: ${known.length} quán có nguồn giờ, ${s.guessCount} ước tính, ẩn ${s.closedCount}`);
   }
 });
 test("Giờ bổ sung", () => {
@@ -152,7 +152,7 @@ test("Giờ bổ sung", () => {
 });
 test("Giờ ước tính", () => {
   const items = N.MultiSourceLoader.load(data).items, known = items.filter((r) => r.week);
-  assert(!items.some((r) => /hot & cold|nhà hàng món huế/i.test(r.name))); // chuỗi đã ngừng hoạt động
+  assert(!items.some((r) => /hot & cold|nhà hàng món huế|gloria jean|^bếp$|^phòng khách$/i.test(r.name))); // chuỗi đã ngừng hoạt động
   const s = new N.RestaurantService(data, { get: () => null, set() {} });
   assert(s.all().every((r) => !r.week === !!r.guess)); // có đúng một trong hai loại giờ
   assert(!JSON.stringify(s.all()).includes("guess")); // giờ ước tính không bị lưu như giờ thật
