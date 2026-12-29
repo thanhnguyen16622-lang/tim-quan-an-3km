@@ -4,14 +4,22 @@
 
 Xem web: https://thanhnguyen16622-lang.github.io/tim-quan-an-3km/
 
-**Dữ liệu quán ăn là dữ liệu mô phỏng.** Tên quán, tọa độ, điểm đánh giá, giá và giờ mở cửa đều không có thật, chỉ dùng cho đồ án.
+## Dữ liệu
+
+Hơn 4.100 quán ăn, quán nước **có thật** ở khu đô thị TP. Hồ Chí Minh, lấy từ OpenStreetMap ngày 30/12/2026.
+
+- Có tên, vị trí, loại món; một phần có địa chỉ và giờ mở cửa.
+- Không có điểm đánh giá, giá và nền tảng giao món, vì nguồn này không ghi. Người dùng tự tra bằng các nút ShopeeFood, GrabFood, beFood rồi nhập ở tab Quản lý.
+- Có thể thiếu quán hoặc còn quán đã đóng.
+
+Dữ liệu quán (`js/quan_osm.js`): © OpenStreetMap contributors, giấy phép [ODbL](https://www.openstreetmap.org/copyright).
 
 ## Chức năng
 
 - Tìm quán quanh vị trí của bạn, lọc theo loại món và nền tảng
-- Chỉ hiện quán đang mở cửa, theo giờ hiện tại hoặc giờ bạn chọn
-- Xếp theo quán gần nhất hoặc điểm cao nhất
+- Ẩn quán đóng cửa, theo giờ hiện tại hoặc giờ bạn chọn
 - Vòng xoay chọn quán khi phân vân
+- Tra cứu quán trên Google Maps, ShopeeFood, GrabFood, beFood
 - Thêm, sửa, xóa quán và hoàn tác
 - So tốc độ KD-Tree với cách duyệt lần lượt
 
@@ -19,7 +27,7 @@ Xem web: https://thanhnguyen16622-lang.github.io/tim-quan-an-3km/
 
 | Phần | Dùng để |
 |---|---|
-| KD-Tree | Tìm quán trong bán kính |
+| KD-Tree | Tìm quán trong bán kính, tìm quán bị ghi trùng |
 | Haversine | Tính khoảng cách giữa hai tọa độ |
 | Min-Heap | Lấy Top-K quán |
 | Bảng băm | Lọc theo món và nền tảng |
@@ -41,3 +49,4 @@ Chạy kiểm thử (cần Node.js):
 
 - Khoảng cách tính theo đường chim bay.
 - Quán được thêm hoặc sửa chỉ lưu trên trình duyệt của máy đang dùng.
+- Quán chưa rõ giờ mở cửa vẫn được hiện, trừ khi chọn "Ẩn quán chưa rõ giờ mở cửa".
