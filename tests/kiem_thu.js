@@ -1,6 +1,7 @@
 // Chạy: node tests/kiem_thu.js
 const assert = require("assert");
-const C = require("../js/ctdl.js"), N = require("../js/nghiep_vu.js"), data = require("../js/du_lieu.js");
+const C = require("../js/ctdl.js"), N = require("../js/nghiep_vu.js"), OSM = require("../js/quan_osm.js");
+const data = { osm: OSM };
 const ids = (v) => v.map((f) => f.r.id).sort().join();
 let ok = 0;
 const test = (name, f) => { f(); ok++; console.log("Đạt:", name); };
@@ -41,16 +42,35 @@ test("Bảng băm", () => {
   h.put("7", -1);
   assert(h.size === 500 && h.get("7") === -1 && h.get("499") === 499 && h.remove("7") && !h.has("7") && !h.remove("7"));
 });
-test("Chuẩn hóa và so tên", () => {
+test("Chuẩn hóa, so tên, phân loại món", () => {
   assert.equal(N.normalize("  Phở BÒ, Đặc-Biệt! "), "pho bo dac biet");
   assert(N.nameSimilarity("Quán Cơm Tấm Cô Ba", "COM TAM CO BA - Thủ Đức") >= 0.8);
   assert(N.nameSimilarity("Quán Cơm A", "Quán Cơm B") < 0.8);
   assert.deepEqual(N.parsePrice("30.000đ - 55.000đ"), [30000, 55000]);
-  assert.equal(N.mapCategory("Fast food restaurant"), "Fastfood");
+  const want = { "Phở Hòa": "Bún/Phở", "Pho 24": "Bún/Phở", "Góc Phố": "Khác", "Cơm chay An Lạc": "Món chay", "Com Tam Moc": "Cơm",
+    "Highlands Coffee": "Đồ uống", "KFC": "Fastfood", "Quán ốc 879": "Hải sản", "Bánh Mì Hồng Hoa": "Ăn vặt/Bánh", "Bún thịt nướng": "Bún/Phở" };
+  for (const [name, c] of Object.entries(want)) assert.equal(N.mapCategory(name), c, name);
+  assert.equal(N.osmCategory({ name: "Hoàng Yến", cuisine: "japanese", amenity: "restaurant" }), "Món nước ngoài");
+  assert.equal(N.osmCategory({ name: "Mộc", amenity: "cafe" }), "Đồ uống");
 });
-test("Khử trùng: 743 bản ghi còn 450 quán", () => {
-  const l = N.MultiSourceLoader.load(data);
-  assert.deepEqual([l.records, l.items.length, l.errors.length], [743, 450, 0]);
+test("Gộp nhiều nguồn, khử trùng lặp", () => {
+  const l = N.MultiSourceLoader.load({
+    osm: [{ id: "n1", name: "Quán A", lat: 10.8, lon: 106.7, amenity: "restaurant" }, { id: "w1", name: "Quán A", lat: 10.80005, lon: 106.7, amenity: "restaurant", opening_hours: "24/7" },
+      { id: "n2", name: "Quán B", lat: 10.80005, lon: 106.7, amenity: "restaurant" }, { id: "n3", name: "Quán A", lat: 10.81, lon: 106.7, amenity: "restaurant" }],
+    grab: [{ merchantID: 1, name: "Cơm Tấm Cô Ba - Thủ Đức", cuisine: "Rice", latlng: { latitude: 10.85, longitude: 106.77 }, rating: 4, priceRange: "30.000đ - 50.000đ" }],
+    shopee: [{ delivery_id: 1, restaurant_name: "COM TAM CO BA", category_name: "Cơm phần", position: { lat: 10.8501, lng: 106.77 }, rating_10: 10, min_price: 25000, max_price: 45000 }],
+    gmaps: [{ place_id: 1, title: "Cơm Tấm Cô Ba", type: "Rice", location: [10.8504, 106.77], stars: 5, price_text: "" }, { place_id: 2 }],
+  });
+  assert.deepEqual([l.records, l.items.length, l.errors.length], [7, 5, 1]);
+  assert.equal(l.items.find((r) => r.id === "n1").hours, "24/7");
+  const g = l.items.find((r) => r.id === "G1");
+  assert.deepEqual([g.platforms, g.rating, g.priceMin, g.priceMax], [["GrabFood", "ShopeeFood"], 4.5, 25000, 50000]);
+});
+test("Dữ liệu quán thật", () => {
+  const t = performance.now(), l = N.MultiSourceLoader.load(data), ms = performance.now() - t;
+  assert.equal(l.errors.length, 0);
+  assert(l.items.length > 4000 && l.items.every((r) => r.rating === null && r.priceMax === 0 && !r.platforms.length)); // không bịa điểm, giá, nền tảng
+  console.log(`   ${l.records} bản ghi, sau khử trùng ${l.items.length} quán, ${l.items.filter((r) => r.week).length} quán có giờ, nạp ${ms.toFixed(0)} ms`);
 });
 test("Roulette đúng tỉ lệ", () => {
   const f = [{ distance: 0.2, r: R("a", 0, 0, 5) }, { distance: 2.8, r: R("b", 0, 0, 2.5) }];
@@ -62,9 +82,13 @@ test("Roulette đúng tỉ lệ", () => {
 });
 test("Tìm, lọc, sửa, hoàn tác, lưu lại", () => {
   const mem = {}, st = { get: (k) => (mem[k] ? JSON.parse(mem[k]) : null), set: (k, v) => { mem[k] = JSON.stringify(v); } };
-  const s = new N.RestaurantService(data, st), before = JSON.stringify(s.all());
-  const want = N.linearSearch(s.all(), 10.8506, 106.7719, 3).filter((f) => f.r.category === "Cơm" && f.r.platforms.includes("GrabFood"));
-  assert.equal(ids(s.search(10.8506, 106.7719, 3, "Cơm", "GrabFood")), ids(want));
+  const s = new N.RestaurantService(data, st), before = JSON.stringify(s.all()), size = s.tree.size;
+  const want = N.linearSearch(s.all(), 10.8506, 106.7719, 3).filter((f) => f.r.category === "Cơm");
+  assert(want.length);
+  assert.equal(ids(s.search(10.8506, 106.7719, 3, "Cơm")), ids(want));
+  const one = s.update(want[0].r.id, { platforms: ["beFood"] });
+  assert.equal(ids(s.search(10.8506, 106.7719, 3, "", "beFood")), one.id);
+  s.undo();
   s.update(s.all()[0].id, { rating: 1, category: "Khác", lat: 10.9 });
   s.add(R("", 10.85, 106.77));
   s.remove(s.all()[5].id);
@@ -72,7 +96,7 @@ test("Tìm, lọc, sửa, hoàn tác, lưu lại", () => {
   assert(s.undo() && s.undo() && s.undo() && s.undo() === null);
   assert.equal(JSON.stringify(s.all()), before);
   assert.throws(() => s.add(R("", 10.85, 106.77, 9)));
-  assert.equal(s.tree.size, 450);
+  assert.equal(s.tree.size, size);
 });
 test("Vòng xoay dừng đúng múi của quán trúng", () => {
   Object.assign(globalThis, N);
@@ -94,26 +118,26 @@ test("Vòng xoay dừng đúng múi của quán trúng", () => {
   assert.equal(new Set(W.sampleDistinct(items, 6).map((f) => f.r.id)).size, 6);
 });
 test("Giờ mở cửa", () => {
-  assert.deepEqual(N.parseHours("7:00 – 21:30"), [420, 1290]);
-  assert.deepEqual(N.parseHours("Mở cửa cả ngày"), [0, 1440]);
-  assert.deepEqual(N.parseHours(""), [null, null]);
-  const day = { open: 420, close: 1290 }, night = { open: 1020, close: 120 }, all = { open: 0, close: 1440 };
-  assert.deepEqual([419, 420, 1289, 1290].map((m) => N.isOpenAt(day, m)), [false, true, true, false]);
-  assert.deepEqual([119, 120, 1019, 1020, 1439].map((m) => N.isOpenAt(night, m)), [true, false, false, true, true]);
-  assert(N.isOpenAt(all, 0) && N.isOpenAt(all, 1439) && N.isOpenAt({ open: null, close: null }, 100));
-  assert.equal(N.vietnamMinute(new Date("2026-12-29T17:37:00Z")), 37);
-  assert.throws(() => N.makeRestaurant({ ...R("a", 0, 0), open: 100 }));
-  // Dữ liệu lưu từ bản cũ (chưa có giờ) được bổ sung giờ từ nguồn
-  const items = N.MultiSourceLoader.load(data).items;
-  assert(items.every((r) => r.open !== null));
-  const old = items.map(({ open, close, ...r }) => r);
-  const s = new N.RestaurantService(data, { get: (k) => (k === "quan_an" ? old : null), set() {} });
-  assert.equal(JSON.stringify(s.all().map((r) => r.open)), JSON.stringify([...items].sort((a, b) => (a.id < b.id ? -1 : 1)).map((r) => r.open)));
-  const any = s.search(10.8506, 106.7719, 3).length;
-  for (const m of [37, 480, 720, 1140]) {
-    const f = s.search(10.8506, 106.7719, 3, "", "", m);
-    assert(f.length > 0 && f.every((x) => N.isOpenAt(x.r, m)) && f.length + s.closedCount === any);
-    console.log("   lúc", m / 60 | 0, "giờ:", f.length, "/", any);
+  const at = (hours, day, h, m = 0) => N.isOpenAt({ week: N.parseHours(hours) }, { day, minute: h * 60 + m });
+  assert.deepEqual([at("7:00 – 21:30", 0, 6, 59), at("7:00 – 21:30", 0, 7), at("7:00 – 21:30", 6, 21, 29), at("7:00 – 21:30", 6, 21, 30)], [false, true, true, false]);
+  const split = "Mo-Fr 11:00-14:00,17:00-22:00; Sa,Su 10:00-22:00";
+  assert.deepEqual([at(split, 0, 15), at(split, 0, 18), at(split, 5, 15)], [false, true, true]);
+  const night = "Fr,Sa 17:00-02:00"; // mở tối thứ Sáu, thứ Bảy tới 2 giờ sáng hôm sau
+  assert.deepEqual([at(night, 4, 1), at(night, 4, 18), at(night, 5, 1), at(night, 6, 1), at(night, 6, 3), at(night, 0, 1)], [false, true, true, true, false, false]);
+  assert.deepEqual([at("We-Mo 07:30-22:30; Tu off", 1, 12), at("We-Mo 07:30-22:30; Tu off", 0, 12)], [false, true]);
+  assert.deepEqual([at("Mo-Sa 10:30-14:00, Mo-Su 16:00-21:00", 6, 12), at("Mo-Sa 10:30-14:00, Mo-Su 16:00-21:00", 5, 12)], [false, true]);
+  assert(at("6h30-22h", 0, 7) && at("Mo-Su,PH 07:00-21:00", 0, 8));
+  assert(at("24/7", 3, 3) && at("Su-Sa 07:00-18:00", 6, 8) && at("Mon-Sun 8:00-22:00", 6, 21) && at("07:00-24:00", 2, 23, 59));
+  for (const bad of ["", "7:00", "Mo-Sa", "7am - late", "Mo-Su 16:00+"]) assert.equal(N.parseHours(bad), null, bad);
+  assert(N.isOpenAt({ week: null }, { day: 0, minute: 0 }));
+  assert.deepEqual(N.vietnamNow(new Date("2026-12-29T17:37:00Z")), { day: 2, minute: 37 }); // thứ Tư, 00:37
+  const s = new N.RestaurantService(data, { get: () => null, set() {} }), any = s.search(10.7725, 106.698, 3).length;
+  for (const h of [3, 8, 12, 19]) {
+    const when = { day: 2, minute: h * 60 }, f = s.search(10.7725, 106.698, 3, "", "", when);
+    assert(f.length + s.closedCount === any && f.every((x) => N.isOpenAt(x.r, when)));
+    const known = s.search(10.7725, 106.698, 3, "", "", when, true);
+    assert(known.length === f.length - s.unknownCount && known.every((x) => x.r.week));
+    console.log(`   Bến Thành ${h} giờ: ${known.length} quán chắc chắn mở, ${s.unknownCount} chưa rõ giờ, ẩn ${s.closedCount}`);
   }
 });
 console.log(`\nĐạt cả ${ok} nhóm kiểm thử`);
