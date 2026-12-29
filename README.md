@@ -37,11 +37,41 @@ Dữ liệu quán (`js/quan_osm.js`): © OpenStreetMap contributors, giấy phé
 | Danh sách liên kết | Lưu lịch sử |
 | Roulette Wheel | Chọn ngẫu nhiên có trọng số |
 
-Các cấu trúc trên được cài đặt trong `js/ctdl.js`, phần xử lý chính nằm trong `js/nghiep_vu.js`.
+Các cấu trúc trên được cài đặt trong `cpp/ctdl/` (C++) và `js/ctdl.js` (JavaScript).
 
-## Cách chạy
+## Hai phiên bản
 
-Tải mã nguồn về và mở `index.html` bằng trình duyệt. Cần Internet để hiện bản đồ.
+| | C++ (`cpp/`) | Web (`index.html`, `js/`) |
+|---|---|---|
+| Giao diện | Console, xuất bản đồ HTML | Trang web, bản đồ, vòng xoay |
+| Dữ liệu | Cùng 4.164 quán | Cùng 4.164 quán |
+| Cấu trúc dữ liệu | Tự cài đặt, chỉ dùng thư viện chuẩn | Tự cài đặt |
+
+Hai phiên bản dùng chung thuật toán và cho cùng kết quả tìm kiếm.
+
+## Cách chạy bản C++
+
+**Windows:** tải mã nguồn về (Code, Download ZIP), giải nén, vào thư mục `cpp` và nhấp đúp `chay.bat`. Lần đầu tệp này tự biên dịch, cần có g++ (Dev-C++, Code::Blocks bản kèm MinGW, hoặc MSYS2). Cũng có thể mở `main.cpp` bằng Visual Studio.
+
+**Lệnh thủ công** (chạy trong thư mục `cpp`):
+
+    g++ -std=gnu++11 -O2 -static main.cpp -o tim_quan_an
+    g++ -std=gnu++11 -O2 -static tests/test_all.cpp -o kiem_thu
+
+| Tệp trong `cpp/` | Nội dung | Độ phức tạp |
+|---|---|---|
+| ctdl/kd_tree.h | KDNode, RestaurantKDTree | dựng O(N log² N), tìm trung bình O(√N + k) |
+| ctdl/min_heap.h | MinHeap, Top-K | O(n + K log n) |
+| ctdl/hash_table.h | HashTable (nối chuỗi), chỉ mục lọc | tra một khóa trung bình O(1) |
+| ctdl/linked_stack.h | LinkedList, HistoryStack | thêm, lấy O(1) |
+| nghiep_vu/loader.h | MultiSourceLoader, khử trùng lặp | trung bình O(N√N) |
+| nghiep_vu/hours.h | Đọc giờ mở cửa, ước tính giờ | |
+| nghiep_vu/recommender.h | Roulette Wheel | O(n) |
+| nghiep_vu/service.h | Tìm kiếm, thêm, xóa, sửa, hoàn tác, lịch sử | |
+
+## Cách chạy bản web
+
+Mở link ở đầu trang, hoặc tải mã nguồn về và mở `index.html` bằng trình duyệt. Cần Internet để hiện bản đồ.
 
 Chạy kiểm thử (cần Node.js):
 
@@ -50,5 +80,5 @@ Chạy kiểm thử (cần Node.js):
 ## Giới hạn
 
 - Khoảng cách tính theo đường chim bay.
-- Quán được thêm hoặc sửa chỉ lưu trên trình duyệt của máy đang dùng.
+- Quán được thêm hoặc sửa chỉ lưu trên máy đang dùng.
 - Quán dùng giờ ước tính có thể bị ẩn hoặc hiện sai. Chọn "Bỏ các quán chỉ có giờ ước tính" để loại các quán này. Giờ có nguồn cũng có thể đã thay đổi.
