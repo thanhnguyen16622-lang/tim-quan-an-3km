@@ -46,7 +46,7 @@ function lookupLinks(r) {
   return `<span class="links">${links.map(([t, u]) => `<a href="${escapeHtml(u)}" target="_blank" rel="noopener">${t}</a>`).join("")}</span>`;
 }
 function popupHtml(r, distance) {
-  return `<b>${escapeHtml(r.name)}</b><br>${escapeHtml(r.category)}, ${ratingText(r)}${moneyText(r)}<br>${r.addr ? escapeHtml(r.addr) + "<br>" : ""}Cách ${distance.toFixed(2)} km. ${hoursText(r)}
+  return `<b>${escapeHtml(r.name)}</b><br>${escapeHtml(r.category)}, ${ratingText(r)}${moneyText(r)}<br>${r.addr ? escapeHtml(r.addr) + "<br>" : ""}Cách ${distance.toFixed(2)} km. ${hoursText(r)}${r.week && r.hoursSrc ? `<br>Nguồn giờ: ${escapeHtml(r.hoursSrc)}` : ""}
     ${r.platforms.length ? `<br>Có trên ${escapeHtml(r.platforms.join(", "))}` : ""}${lookupLinks(r)}`;
 }
 
@@ -57,7 +57,7 @@ const storage = {
 };
 // Xóa dữ liệu mô phỏng của bản cũ còn lưu trong trình duyệt
 try { for (const k of ["quan_an", "lich_su"]) localStorage.removeItem("quan3km_" + k); } catch { /* bỏ qua */ }
-const SOURCES = { osm: QUAN_OSM };
+const SOURCES = { osm: QUAN_OSM, extraHours: GIO_BO_SUNG };
 let service;
 try { service = new RestaurantService(SOURCES, storage); }
 catch { storage.set("quan_an", null); service = new RestaurantService(SOURCES, storage); }
@@ -253,6 +253,8 @@ $("form").onsubmit = (e) => {
   const open = f.open.value, close = f.close.value;
   if (!open !== !close) { $("formError").textContent = "Nhập đủ giờ mở và giờ đóng cửa, hoặc để trống cả hai"; return; }
   data.hours = !open ? state.keepHours : open === close ? "24/7" : `${open}-${close}`;
+  const before = state.editing ? service.get(state.editing) : null;
+  data.hoursSrc = before && before.hours === data.hours ? before.hoursSrc : data.hours ? "bạn nhập" : "";
   data.platforms = [...$("platformBoxes").querySelectorAll("input:checked")].map((b) => b.value);
   try {
     const r = state.editing ? service.update(state.editing, data) : service.add(data);

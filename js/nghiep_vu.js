@@ -160,7 +160,7 @@ function makeRestaurant(d, guess = null) {
     lat: Number(d.lat), lon: Number(d.lon),
     rating: d.rating === null || d.rating === undefined || d.rating === "" ? null : Number(d.rating), // null = chưa có điểm
     priceMin: Number(d.priceMin || 0), priceMax: Number(d.priceMax || 0), // 0 = chưa rõ giá
-    platforms: [...(d.platforms || [])], hours: String(d.hours || ""), addr: String(d.addr || ""),
+    platforms: [...(d.platforms || [])], hours: String(d.hours || ""), hoursSrc: String(d.hoursSrc || ""), addr: String(d.addr || ""),
   };
   if (!r.name) throw new Error("Nhập tên quán");
   if (!CATEGORIES.includes(r.category)) throw new Error("Chọn loại món");
@@ -213,7 +213,7 @@ const CLOSED_CHAINS = ["tra sua hot cold", "nha hang mon hue"];
 
 class MultiSourceLoader {
   static fromOsm(d) {
-    return { id: d.id, name: d.name, category: osmCategory(d), lat: d.lat, lon: d.lon, hours: d.opening_hours, addr: d.addr };
+    return { id: d.id, name: d.name, category: osmCategory(d), lat: d.lat, lon: d.lon, hours: d.opening_hours, hoursSrc: d.opening_hours ? "OpenStreetMap" : "", addr: d.addr };
   }
   static fromGrab(d) {
     const [lo, hi] = parsePrice(d.priceRange);
@@ -229,12 +229,14 @@ class MultiSourceLoader {
     return { id: "M" + d.place_id, name: d.title, category: mapCategory(d.type), lat: d.location[0],
       lon: d.location[1], rating: d.stars, priceMin: lo, priceMax: hi, platforms: ["Google Maps"], hours: d.hours };
   }
-  static load({ osm = [], grab = [], shopee = [], gmaps = [] }) {
+  // extraHours: { mã quán: [giờ, nguồn] }, chỉ dùng khi nguồn chính không ghi giờ hoặc ghi không đọc được
+  static load({ osm = [], grab = [], shopee = [], gmaps = [], extraHours = {} }) {
     const records = [], errors = [];
     for (const [rows, convert] of [[osm, this.fromOsm], [grab, this.fromGrab], [shopee, this.fromShopee], [gmaps, this.fromGmaps]])
       rows.forEach((row, i) => {
         try {
-          const r = makeRestaurant(convert(row));
+          let r = makeRestaurant(convert(row));
+          if (!r.week && extraHours[r.id]) r = makeRestaurant({ ...r, hours: extraHours[r.id][0], hoursSrc: extraHours[r.id][1] });
           if (!CLOSED_CHAINS.includes(normalize(r.name))) records.push(r);
         }
         catch (e) { errors.push(`Bản ghi ${i + 1}: ${e.message}`); }
@@ -265,7 +267,7 @@ class MultiSourceLoader {
         best.rating = round1(best.scores.reduce((s, x) => s + x, 0) / best.scores.length);
       }
       if (best.category === "Khác") best.category = r.category;
-      best.hours ||= r.hours;
+      if (!best.hours) { best.hours = r.hours; best.hoursSrc = r.hoursSrc; }
       best.addr ||= r.addr;
       if (r.priceMax > 0) {
         best.priceMin = best.priceMax ? Math.min(best.priceMin, r.priceMin) : r.priceMin;
