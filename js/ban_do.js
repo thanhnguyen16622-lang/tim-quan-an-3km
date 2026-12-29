@@ -10,15 +10,47 @@ function createMap(el, onPick, onSelect) {
   return window.L ? leafletMap(el, onPick, onSelect) : offlineMap(el, onPick, onSelect);
 }
 
+// Các nguồn ảnh nền, thử lần lượt: nguồn nào không tải được thì chuyển sang nguồn kế tiếp
+const BASEMAPS = [
+  ["OpenStreetMap", "https://tile.openstreetmap.org/{z}/{x}/{y}.png", "&copy; OpenStreetMap contributors"],
+  ["CARTO", "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", "&copy; OpenStreetMap contributors &copy; CARTO"],
+  ["Esri", "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", "Tiles &copy; Esri"],
+];
+const BASEMAP_WAIT_MS = 5000;
+
+function addBasemap(map, el) {
+  const layers = BASEMAPS.map(([, url, attribution]) => L.tileLayer(url, { maxZoom: 19, attribution }));
+  L.control.layers(Object.fromEntries(BASEMAPS.map(([name], i) => [name, layers[i]]))).addTo(map);
+  const note = document.createElement("p");
+  note.className = "offline-note map-note";
+  note.textContent = "Mạng này không tải được ảnh nền bản đồ. Vị trí các quán vẫn đúng; hãy thử mạng khác để xem đường phố.";
+  note.hidden = true;
+  el.append(note);
+
+  const tryLayer = (i) => {
+    const layer = layers[i];
+    let settled = false, errors = 0;
+    const next = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (!map.hasLayer(layer)) return; // người dùng đã tự chọn nguồn khác
+      if (i + 1 === layers.length) { note.hidden = false; return; }
+      map.removeLayer(layer);
+      tryLayer(i + 1);
+    };
+    const timer = setTimeout(next, BASEMAP_WAIT_MS);
+    layer.on("tileload", () => { settled = true; clearTimeout(timer); note.hidden = true; });
+    layer.on("tileerror", () => { if (++errors >= 3) next(); });
+    layer.addTo(map);
+  };
+  // OpenStreetMap có thể từ chối trang mở dạng file://, khi đó bắt đầu từ CARTO
+  tryLayer(location.protocol === "file:" ? 1 : 0);
+}
+
 function leafletMap(el, onPick, onSelect) {
   const map = L.map(el).setView([10.8506, 106.7719], 14);
-  const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-    { maxZoom: 19, attribution: "&copy; OpenStreetMap contributors" });
-  const carto = L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
-    { maxZoom: 19, attribution: "&copy; OpenStreetMap contributors &copy; CARTO" });
-  // OpenStreetMap có thể từ chối trang mở dạng file://, khi đó dùng nền CARTO (cùng dữ liệu OSM)
-  (location.protocol === "file:" ? carto : osm).addTo(map);
-  L.control.layers({ "OpenStreetMap": osm, "CARTO": carto }).addTo(map);
+  addBasemap(map, el);
   const layer = L.layerGroup().addTo(map);
   let markers = {}, lastArea = "";
   map.on("click", (e) => onPick(e.latlng.lat, e.latlng.lng));
