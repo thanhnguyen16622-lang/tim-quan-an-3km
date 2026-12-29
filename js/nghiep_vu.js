@@ -100,9 +100,10 @@ function parseHours(text) {
 }
 // Quán có mở cửa vào thời điểm { day, minute } không
 function isOpenAt(r, { day, minute }) {
-  if (!r.week) return true; // chưa rõ giờ thì vẫn hiển thị
+  const week = r.week || r.guess; // giờ chính xác, nếu không có thì dùng giờ ước tính
+  if (!week) return true;
   const within = (list, m) => list.some(([a, b]) => a <= m && m < b);
-  return within(r.week[day], minute) || within(r.week[(day + 6) % 7], minute + 1440); // ca mở từ tối hôm trước
+  return within(week[day], minute) || within(week[(day + 6) % 7], minute + 1440); // ca mở từ tối hôm trước
 }
 // Thứ và phút trong ngày theo giờ Việt Nam, kể cả khi máy đặt múi giờ khác
 function vietnamNow(date = new Date()) {
@@ -110,8 +111,50 @@ function vietnamNow(date = new Date()) {
   return { day: (t.getUTCDay() + 6) % 7, minute: t.getUTCHours() * 60 + t.getUTCMinutes() };
 }
 
+// ---------- Ước tính giờ cho quán chưa rõ giờ ----------
+// Các chuỗi có nhiều chi nhánh (tên đã bỏ dấu)
+const BRANDS = ["highlands", "phuc long", "starbucks", "the coffee house", "trung nguyen", "katinat", "cong ca phe", "kfc", "lotteria",
+  "jollibee", "mcdonald", "burger king", "texas chicken", "popeyes", "pizza hut", "domino", "pizza company", "tokyo deli", "baskin robbins"];
+const brandOf = (r) => BRANDS.find((b) => ` ${normalize(r.name)} `.includes(` ${b}`));
+
+function median(list) {
+  const a = [...list].sort((x, y) => x - y), m = a.length >> 1;
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+}
+// Giờ mở, giờ đóng = trung vị của các quán đã biết giờ: ưu tiên cùng chuỗi, không có thì cùng loại món.
+class HoursEstimator {
+  constructor(items) {
+    this.groups = new HashTable(); // "chuỗi:kfc" hoặc "món:Cơm" -> danh sách [giờ mở, giờ đóng]
+    for (const r of items) {
+      if (!r.week) continue;
+      const day = r.week.find((d) => d.length);
+      if (!day) continue;
+      const span = [Math.min(...day.map((x) => x[0])), Math.max(...day.map((x) => x[1]))];
+      for (const key of this._keys(r)) {
+        if (!this.groups.has(key)) this.groups.put(key, []);
+        this.groups.get(key).push(span);
+      }
+    }
+  }
+  _keys(r) { return [brandOf(r) && "chuỗi:" + brandOf(r), "món:" + r.category, "tất cả"].filter(Boolean); }
+  guess(r) {
+    for (const key of this._keys(r)) {
+      const spans = this.groups.get(key) || [];
+      if (spans.length < 2) continue;
+      const round = (x) => Math.round(x / 30) * 30;
+      const open = round(median(spans.map((s) => s[0]))), close = round(median(spans.map((s) => s[1])));
+      // Các chi nhánh lệch nhau quá nhiều thì không đại diện được cho cả chuỗi
+      const near = spans.filter(([a, b]) => Math.abs(a - open) <= 60 && Math.abs(b - close) <= 60).length;
+      if (key.startsWith("chuỗi:") && near * 2 <= spans.length) continue;
+      return DAYS.map(() => [[open, close]]);
+    }
+    return null;
+  }
+}
+
 // ---------- Quán ăn ----------
-function makeRestaurant(d) {
+// guess: lịch ước tính, chỉ dùng khi chưa có giờ chính xác
+function makeRestaurant(d, guess = null) {
   const r = {
     id: String(d.id), name: String(d.name ?? "").trim(), category: d.category,
     lat: Number(d.lat), lon: Number(d.lon),
@@ -127,6 +170,7 @@ function makeRestaurant(d) {
   if (r.platforms.some((p) => !PLATFORMS.includes(p))) throw new Error("Nền tảng không hợp lệ");
   // Lịch 7 ngày tính sẵn từ "hours", không ghi ra tệp khi lưu
   Object.defineProperty(r, "week", { value: parseHours(r.hours), enumerable: false });
+  Object.defineProperty(r, "guess", { value: r.week ? null : guess, enumerable: false });
   return Object.freeze(r);
 }
 
@@ -163,6 +207,10 @@ const round1 = (x) => Math.round(x * 10) / 10;
 
 // Nạp nhiều nguồn, mỗi nguồn một cấu trúc khác nhau, đưa về cùng một dạng rồi khử trùng lặp.
 // Bản này dùng nguồn OpenStreetMap; các bộ chuyển đổi còn lại dành cho dữ liệu nhóm tự thu thập hợp lệ.
+// Chuỗi đã ngừng hoạt động nhưng OpenStreetMap chưa xóa (tên đã bỏ dấu):
+// Hot & Cold đóng toàn bộ từ 30/6/2025 (Tuổi Trẻ News), Món Huế đóng từ tháng 10/2019 (VnExpress, PLO).
+const CLOSED_CHAINS = ["tra sua hot cold", "nha hang mon hue"];
+
 class MultiSourceLoader {
   static fromOsm(d) {
     return { id: d.id, name: d.name, category: osmCategory(d), lat: d.lat, lon: d.lon, hours: d.opening_hours, addr: d.addr };
@@ -185,7 +233,10 @@ class MultiSourceLoader {
     const records = [], errors = [];
     for (const [rows, convert] of [[osm, this.fromOsm], [grab, this.fromGrab], [shopee, this.fromShopee], [gmaps, this.fromGmaps]])
       rows.forEach((row, i) => {
-        try { records.push(makeRestaurant(convert(row))); }
+        try {
+          const r = makeRestaurant(convert(row));
+          if (!CLOSED_CHAINS.includes(normalize(r.name))) records.push(r);
+        }
         catch (e) { errors.push(`Bản ghi ${i + 1}: ${e.message}`); }
       });
     return { records: records.length, errors, items: this.deduplicate(records) };
@@ -265,7 +316,13 @@ class RestaurantService {
     this.undoStack.clear();
     this._save();
   }
-  _index(items) {
+  _make(d) { // tạo quán, kèm giờ ước tính nếu chưa rõ giờ
+    const r = makeRestaurant(d);
+    return r.week ? r : makeRestaurant(d, this.estimator.guess(r));
+  }
+  _index(list) {
+    this.estimator = new HoursEstimator(list);
+    const items = list.map((r) => this._make(r));
     this.byId = new HashTable();
     this.index = new HashTable(); // "món:Cơm" hoặc "app:GrabFood" -> tập mã quán
     for (const r of items) this._link(r);
@@ -291,7 +348,7 @@ class RestaurantService {
   get(id) { return this.byId.get(id); }
 
   // KD-Tree lấy quán trong bán kính, bảng băm lọc món / nền tảng, sau đó bỏ các quán
-  // đóng cửa tại thời điểm "when" (null = không xét giờ). knownOnly: bỏ cả quán chưa rõ giờ.
+  // đóng cửa tại thời điểm "when" (null = không xét giờ). knownOnly: chỉ lấy quán có giờ chính xác.
   search(lat, lon, km, category = "", platform = "", when = null, knownOnly = false) {
     let found = this.tree.queryRadius(lat, lon, km);
     for (const key of [category && "món:" + category, platform && "app:" + platform]) {
@@ -302,14 +359,14 @@ class RestaurantService {
     if (!when) return found;
     const open = found.filter((f) => isOpenAt(f.r, when));
     this.closedCount = found.length - open.length;
-    this.unknownCount = open.filter((f) => !f.r.week).length;
+    this.guessCount = open.filter((f) => !f.r.week).length;
     return knownOnly ? open.filter((f) => f.r.week) : open;
   }
 
   add(data) {
     let n = 1;
     while (this.byId.has("U" + n)) n++;
-    const r = makeRestaurant({ ...data, id: "U" + n });
+    const r = this._make({ ...data, id: "U" + n });
     this._put(r);
     this.undoStack.push({ kind: "add", r });
     this._save();
@@ -323,7 +380,7 @@ class RestaurantService {
     return r;
   }
   update(id, data) {
-    const old = this.get(id), r = makeRestaurant({ ...old, ...data, id });
+    const old = this.get(id), r = this._make({ ...old, ...data, id });
     this._take(old);
     this._put(r);
     this.undoStack.push({ kind: "update", r: old });
@@ -374,4 +431,4 @@ function benchmark(n, queries = 300) {
 }
 
 if (typeof module !== "undefined")
-  module.exports = { normalize, mapCategory, osmCategory, parsePrice, parseHours, isOpenAt, vietnamNow, nameSimilarity, makeRestaurant, MultiSourceLoader, rouletteSelect, rouletteWeight, RestaurantService, linearSearch, benchmark };
+  module.exports = { normalize, mapCategory, osmCategory, parsePrice, parseHours, isOpenAt, vietnamNow, HoursEstimator, nameSimilarity, makeRestaurant, MultiSourceLoader, rouletteSelect, rouletteWeight, RestaurantService, linearSearch, benchmark };

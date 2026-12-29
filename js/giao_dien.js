@@ -19,6 +19,7 @@ const ratingText = (r) => (r.rating === null ? "chưa có điểm" : `${r.rating
 const moneyText = (r) => (r.priceMax ? `, giá ${priceText(r)}` : "");
 // Giờ mở cửa của hôm nay
 function hoursText(r) {
+  if (r.guess) return `Khoảng ${r.guess[0].map(([a, b]) => `${clock(a)}–${clock(b)}`)} (ước tính)`;
   if (!r.week) return "Chưa rõ giờ mở cửa";
   const today = r.week[vietnamNow().day];
   if (!today.length) return "Hôm nay nghỉ";
@@ -31,12 +32,13 @@ function eatWhen() {
   if ($("when").value === "now" || !t) return now;
   return { day: now.day, minute: Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)) };
 }
+const mapsLink = (r) => "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(`${r.name}, ${r.addr || "TP. Hồ Chí Minh"}`);
 // Các nút tra cứu quán trên bản đồ và ứng dụng giao món
 function lookupLinks(r) {
   const google = (app) => "https://www.google.com/search?q=" + encodeURIComponent(`${r.name} ${app} TP.HCM`);
   const links = [
     ["Chỉ đường", `https://www.google.com/maps/dir/?api=1&destination=${r.lat},${r.lon}`],
-    ["Google Maps", "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(`${r.name}, ${r.addr || "TP. Hồ Chí Minh"}`)],
+    ["Google Maps", mapsLink(r)],
     ["ShopeeFood", "https://shopeefood.vn/ho-chi-minh/danh-sach-dia-diem-giao-tan-noi?q=" + encodeURIComponent(r.name)],
     ["GrabFood", google("GrabFood")],
     ["beFood", google("beFood")],
@@ -78,13 +80,13 @@ function refresh() {
   $("results").innerHTML = rows.map(({ distance, r }) => `<li class="click"><button data-id="${escapeHtml(r.id)}">
       <span><b>${escapeHtml(r.name)}</b><br><small><i class="dot" style="background:${COLORS[r.category]}"></i>${escapeHtml(r.category)}${moneyText(r)}<br>${hoursText(r)}</small></span>
       <span class="km">${distance.toFixed(2)} km${r.rating === null ? "" : `<br><small>${r.rating.toFixed(1)}/5</small>`}</span></button></li>`).join("");
-  const time = clock(eatWhen().minute), hidden = service.closedCount ? ` Đã ẩn ${service.closedCount} quán đóng cửa lúc ${time}.` : "";
-  const unknown = service.unknownCount && !$("knownOnly").checked ? `, trong đó ${service.unknownCount} quán chưa rõ giờ mở cửa` : "";
+  const time = clock(eatWhen().minute), hidden = service.closedCount ? ` Đã ẩn ${service.closedCount} quán đóng cửa.` : "";
+  const guessed = service.guessCount && !$("knownOnly").checked ? `, trong đó ${service.guessCount} quán tính theo giờ ước tính` : "";
   const app = $("platform").value;
   $("summary").textContent = state.found.length
-    ? `Có ${state.found.length} quán${unknown}.${hidden} KD-Tree đã xét ${service.tree.visited} trong ${service.tree.size} quán.`
+    ? `Có ${state.found.length} quán mở cửa lúc ${time}${guessed}.${hidden} KD-Tree đã xét ${service.tree.visited} trong ${service.tree.size} quán.`
     : app ? `Quanh đây chưa có quán nào được đánh dấu có trên ${app}. Bấm vào một quán để tra trên ${app}, rồi đánh dấu ở tab Quản lý.`
-    : `Không có quán phù hợp.${hidden} Hãy tăng bán kính, đổi giờ ăn hoặc bỏ bớt bộ lọc.`;
+    : `Không có quán nào mở cửa lúc ${time}.${hidden} Hãy tăng bán kính, đổi giờ ăn hoặc bỏ bớt bộ lọc.`;
   $("suggest").disabled = !state.found.length;
   drawSign();
   drawMap();
@@ -212,13 +214,17 @@ function selectFromMap(id) {
 // ---------- Quản lý ----------
 function drawManage() {
   const key = normalize($("nameFilter").value);
-  const list = service.all().filter((r) => normalize(r.name).includes(key));
+  let list = service.all().filter((r) => normalize(r.name).includes(key));
+  if ($("needHours").checked) { // quán cần bổ sung giờ, gần vị trí đang chọn trước
+    const far = (r) => haversine(state.lat, state.lon, r.lat, r.lon);
+    list = list.filter((r) => !r.week).map((r) => [far(r), r]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+  }
   const shown = list.slice(0, 100);
   $("undo").disabled = !service.undoStack.size;
   $("undo").textContent = service.undoStack.size ? `Hoàn tác (${service.undoStack.size})` : "Hoàn tác";
   $("manageSummary").textContent = list.length > 100 ? `${list.length} quán, đang hiện 100 quán đầu. Gõ tên để thu hẹp.` : `${list.length} quán`;
   $("manageList").innerHTML = shown.map((r) => `<li class="manage"><span><b>${escapeHtml(r.name)}</b><br><small>${escapeHtml(r.category)}, ${ratingText(r)}${moneyText(r)}<br>${r.addr ? escapeHtml(r.addr) + "<br>" : ""}${hoursText(r)}</small></span>
-    <span><button data-edit="${escapeHtml(r.id)}" aria-label="Sửa ${escapeHtml(r.name)}">Sửa</button> <button data-del="${escapeHtml(r.id)}" aria-label="Xóa ${escapeHtml(r.name)}">Xóa</button></span></li>`).join("");
+    <span>${r.week ? "" : `<a href="${escapeHtml(mapsLink(r))}" target="_blank" rel="noopener">Tra giờ</a> `}<button data-edit="${escapeHtml(r.id)}" aria-label="Sửa ${escapeHtml(r.name)}">Sửa</button> <button data-del="${escapeHtml(r.id)}" aria-label="Xóa ${escapeHtml(r.name)}">Xóa</button></span></li>`).join("");
 }
 function openEditor(r) {
   state.editing = r?.id ?? null;
@@ -236,7 +242,7 @@ function openEditor(r) {
   f.close.value = same ? clock(week[0][0][1]) : "";
   state.keepHours = r && r.hours && !same ? r.hours : "";
   $("hoursHint").textContent = state.keepHours ? `Giờ đang lưu: ${state.keepHours}. Để trống hai ô để giữ nguyên.`
-    : "Mở cả ngày: nhập hai giờ giống nhau. Chưa rõ giờ: để trống cả hai.";
+    : "Mở cả ngày: nhập hai giờ giống nhau. Chưa rõ giờ: để trống cả hai, web sẽ dùng giờ ước tính.";
   for (const box of $("platformBoxes").querySelectorAll("input")) box.checked = v.platforms.includes(box.value);
   $("editor").showModal();
 }
@@ -283,7 +289,7 @@ function download(name, text, type) {
 function csvText() {
   const q = (s) => `"${String(s).replace(/"/g, '""')}"`;
   const rows = topK(state.found, Infinity).map(({ distance, r }) =>
-    [r.id, q(r.name), q(r.category), distance.toFixed(3), r.rating ?? "", r.priceMin || "", r.priceMax || "", q(r.hours), q(r.addr), q(r.platforms.join("; ")), r.lat, r.lon].join(","));
+    [r.id, q(r.name), q(r.category), distance.toFixed(3), r.rating ?? "", r.priceMin || "", r.priceMax || "", q(r.hours || hoursText(r)), q(r.addr), q(r.platforms.join("; ")), r.lat, r.lon].join(","));
   return "\ufeff" + ["Mã,Tên quán,Loại món,Khoảng cách (km),Điểm,Giá từ,Giá đến,Giờ mở cửa,Địa chỉ,Nền tảng,Vĩ độ,Kinh độ", ...rows].join("\r\n");
 }
 
@@ -383,7 +389,7 @@ $("gps").onclick = () => {
   }, fail, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
 };
 $("results").onclick = (e) => { const b = e.target.closest("[data-id]"); if (b) map.focus(b.dataset.id); };
-$("nameFilter").oninput = drawManage;
+$("nameFilter").oninput = $("needHours").onchange = drawManage;
 $("add").onclick = () => openEditor(null);
 $("undo").onclick = undo;
 $("cancel").onclick = () => $("editor").close();
