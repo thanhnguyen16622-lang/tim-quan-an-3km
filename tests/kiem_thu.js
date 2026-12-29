@@ -93,4 +93,27 @@ test("Vòng xoay dừng đúng múi của quán trúng", () => {
   }
   assert.equal(new Set(W.sampleDistinct(items, 6).map((f) => f.r.id)).size, 6);
 });
+test("Giờ mở cửa", () => {
+  assert.deepEqual(N.parseHours("7:00 – 21:30"), [420, 1290]);
+  assert.deepEqual(N.parseHours("Mở cửa cả ngày"), [0, 1440]);
+  assert.deepEqual(N.parseHours(""), [null, null]);
+  const day = { open: 420, close: 1290 }, night = { open: 1020, close: 120 }, all = { open: 0, close: 1440 };
+  assert.deepEqual([419, 420, 1289, 1290].map((m) => N.isOpenAt(day, m)), [false, true, true, false]);
+  assert.deepEqual([119, 120, 1019, 1020, 1439].map((m) => N.isOpenAt(night, m)), [true, false, false, true, true]);
+  assert(N.isOpenAt(all, 0) && N.isOpenAt(all, 1439) && N.isOpenAt({ open: null, close: null }, 100));
+  assert.equal(N.vietnamMinute(new Date("2026-12-29T17:37:00Z")), 37);
+  assert.throws(() => N.makeRestaurant({ ...R("a", 0, 0), open: 100 }));
+  // Dữ liệu lưu từ bản cũ (chưa có giờ) được bổ sung giờ từ nguồn
+  const items = N.MultiSourceLoader.load(data).items;
+  assert(items.every((r) => r.open !== null));
+  const old = items.map(({ open, close, ...r }) => r);
+  const s = new N.RestaurantService(data, { get: (k) => (k === "quan_an" ? old : null), set() {} });
+  assert.equal(JSON.stringify(s.all().map((r) => r.open)), JSON.stringify([...items].sort((a, b) => (a.id < b.id ? -1 : 1)).map((r) => r.open)));
+  const any = s.search(10.8506, 106.7719, 3).length;
+  for (const m of [37, 480, 720, 1140]) {
+    const f = s.search(10.8506, 106.7719, 3, "", "", m);
+    assert(f.length > 0 && f.every((x) => N.isOpenAt(x.r, m)) && f.length + s.closedCount === any);
+    console.log("   lúc", m / 60 | 0, "giờ:", f.length, "/", any);
+  }
+});
 console.log(`\nĐạt cả ${ok} nhóm kiểm thử`);
