@@ -59,6 +59,8 @@ main { flex: 1; position: relative; min-width: 0; isolation: isolate; }
 #treeToggle { position: absolute; z-index: 1000; left: 12px; bottom: 12px; background: #fff; border: 1px solid var(--line); border-radius: 4px; padding: 8px 12px; font-weight: 400; }
 .offline-note { position: absolute; top: 12px; left: 12px; right: 12px; margin: 0; padding: 8px 12px; background: #fff; border: 1px solid var(--line); font-size: 13.5px; }
 
+.map-note { z-index: 1000; left: 60px; right: 70px; }
+
 dialog { border: 0; border-radius: 6px; padding: 24px; width: min(480px, calc(100vw - 24px)); color: inherit; }
 dialog::backdrop { background: rgba(10,30,60,.5); }
 form { display: grid; gap: 14px; } h2 { margin: 0; font-size: 20px; }
