@@ -6,7 +6,7 @@
 <title>Quán gần đây</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;800&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<link rel="stylesheet" href="css/giao_dien.css?v=3">
+<link rel="stylesheet" href="css/giao_dien.css?v=4">
 </head>
 <body>
 <aside id="panel">
@@ -48,13 +48,13 @@
         </label>
         <label>Giờ khác <input id="eatTime" type="time" disabled></label>
       </div>
-      <label class="check"><input id="knownOnly" type="checkbox">Ẩn quán chưa rõ giờ mở cửa</label>
+      <label class="check"><input id="knownOnly" type="checkbox">Chỉ hiện quán có giờ chính xác</label>
       <button id="suggest" class="primary">Quay chọn quán</button>
     </div>
     <div id="sign" hidden aria-live="polite"></div>
     <p id="summary" class="summary" aria-live="polite"></p>
     <ul id="results" class="list"></ul>
-    <p class="source">Quán có thật, theo dữ liệu mở của <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>, lấy ngày 30/12/2026. Có thể thiếu quán hoặc có quán đã đóng, nên hãy tra lại trước khi đi.</p>
+    <p class="source">Quán có thật, theo dữ liệu mở của <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>, lấy ngày 30/12/2026. Giờ ghi "ước tính" được tính từ các quán cùng chuỗi hoặc cùng loại, có thể sai. Hãy tra lại trước khi đi.</p>
   </section>
 
   <section id="tab-quanly" hidden>
@@ -64,6 +64,7 @@
         <button id="undo">Hoàn tác</button>
       </div>
       <label>Tìm theo tên <input id="nameFilter" type="search" placeholder="Ví dụ: pho bo"></label>
+      <label class="check"><input id="needHours" type="checkbox">Quán chưa có giờ chính xác, gần tôi trước</label>
     </div>
     <p id="manageSummary" class="summary"></p>
     <ul id="manageList" class="list"></ul>
@@ -155,11 +156,11 @@
 <div id="toast" role="status" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="js/quan_osm.js?v=3"></script>
-<script src="js/ctdl.js?v=3"></script>
-<script src="js/nghiep_vu.js?v=3"></script>
-<script src="js/ban_do.js?v=3"></script>
-<script src="js/vong_xoay.js?v=3"></script>
-<script src="js/giao_dien.js?v=3"></script>
+<script src="js/quan_osm.js?v=4"></script>
+<script src="js/ctdl.js?v=4"></script>
+<script src="js/nghiep_vu.js?v=4"></script>
+<script src="js/ban_do.js?v=4"></script>
+<script src="js/vong_xoay.js?v=4"></script>
+<script src="js/giao_dien.js?v=4"></script>
 </body>
 </html>

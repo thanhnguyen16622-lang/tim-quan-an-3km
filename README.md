@@ -10,6 +10,8 @@ Hơn 4.100 quán ăn, quán nước **có thật** ở khu đô thị TP. Hồ C
 
 - Có tên, vị trí, loại món; một phần có địa chỉ và giờ mở cửa.
 - Không có điểm đánh giá, giá và nền tảng giao món, vì nguồn này không ghi. Người dùng tự tra bằng các nút ShopeeFood, GrabFood, beFood rồi nhập ở tab Quản lý.
+- Khoảng 720 quán có giờ mở cửa chính xác. Các quán còn lại dùng **giờ ước tính**: trung vị giờ mở, giờ đóng của các quán cùng chuỗi, không có thì cùng loại món. Trên web luôn ghi rõ "ước tính".
+- Kiểm tra bằng cách giấu giờ của từng quán đã biết rồi đoán lại: đúng trạng thái mở/đóng khoảng 85% thời gian trong tuần.
 - Có thể thiếu quán hoặc còn quán đã đóng.
 
 Dữ liệu quán (`js/quan_osm.js`): © OpenStreetMap contributors, giấy phép [ODbL](https://www.openstreetmap.org/copyright).
@@ -49,4 +51,4 @@ Chạy kiểm thử (cần Node.js):
 
 - Khoảng cách tính theo đường chim bay.
 - Quán được thêm hoặc sửa chỉ lưu trên trình duyệt của máy đang dùng.
-- Quán chưa rõ giờ mở cửa vẫn được hiện, trừ khi chọn "Ẩn quán chưa rõ giờ mở cửa".
+- Quán dùng giờ ước tính có thể bị ẩn hoặc hiện sai. Chọn "Chỉ hiện quán có giờ chính xác" để loại các quán này.
