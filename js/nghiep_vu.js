@@ -14,16 +14,17 @@ function normalize(text) {
 
 // Từ khóa nhận biết loại món, xét theo thứ tự từ trên xuống
 const CATEGORY_RULES = [
+  ["Khác", ["căn tin", "căng tin", "canteen", "nhà ăn", "cháo"]],
   ["Món chay", ["chay", "vegetarian", "vegan", "plant-based"]],
   ["Đồ uống", ["trà sữa", "trà chanh", "trà đào", "tiệm trà", "cà phê", "cafe", "café", "coffee", "coffee shop", "đồ uống", "drink", "tea", "bubble tea", "juice", "smoothie", "sinh tố", "nước ép"]],
   ["Fastfood", ["fastfood", "fast food", "gà rán", "burger", "hamburger", "pizza", "pizzeria", "kfc", "lotteria", "jollibee", "mcdonald's", "popeyes", "sandwich", "fried chicken", "chicken"]],
   ["Ăn vặt/Bánh", ["bánh mì"]],
   ["Bún/Phở", ["bún", "phở", "mì", "miến", "hủ tiếu", "hủ tíu", "bánh canh", "noodle", "noodles"]],
-  ["Lẩu/Nướng", ["lẩu", "nướng", "hot pot", "hotpot", "barbecue", "bbq", "grill"]],
+  ["Lẩu/Nướng", ["kichi", "shabu", "gogi", "lẩu", "nướng", "hot pot", "hotpot", "barbecue", "bbq", "grill"]],
   ["Hải sản", ["hải sản", "ốc", "cua", "ghẹ", "seafood", "fish"]],
   ["Cơm", ["cơm", "rice"]],
-  ["Món nước ngoài", ["japanese", "sushi", "ramen", "korean", "chinese", "cantonese", "taiwanese", "thai", "indian", "italian", "pasta", "french", "american", "mexican", "western", "german", "mediterranean", "international", "steak", "steak house", "beef bowl", "bistro"]],
-  ["Ăn vặt/Bánh", ["ăn vặt", "snack", "bánh", "chè", "kem", "bakery", "cake", "dessert", "ice cream", "crepe", "pancake"]],
+  ["Món nước ngoài", ["thaiexpress", "kimbap", "ippudo", "dim sum", "dimsum", "seoul", "daegu", "japanese", "sushi", "ramen", "korean", "chinese", "cantonese", "taiwanese", "thai", "indian", "italian", "pasta", "french", "american", "mexican", "western", "german", "mediterranean", "international", "steak", "steak house", "beef bowl", "bistro"]],
+  ["Ăn vặt/Bánh", ["ăn vặt", "snack", "bánh", "chè", "kem", "bakery", "cake", "dessert", "ice cream", "dairy queen", "baskin robbins", "swensen's", "crepe", "pancake"]],
 ];
 const PLAIN_SKIP = ["mi", "che", "oc"]; // bỏ dấu xong dễ nhầm với từ khác
 const words = (t) => ` ${t.toLowerCase().normalize("NFC").replace(/[_;,./()\-–|&"“”]+/g, " ").replace(/\s+/g, " ").trim()} `;
@@ -35,13 +36,13 @@ function mapCategory(raw) {
   const hit = (w) => text.includes(words(w)) ||
     (plain && !PLAIN_SKIP.includes(normalize(w)) && flat.includes(` ${normalize(w)} `));
   const rule = CATEGORY_RULES.find(([, list]) => list.some(hit));
-  return rule ? rule[0] : "Khác";
+  return rule ? rule[0] : "";
 }
-// Quán từ OpenStreetMap: xét tên quán, rồi loại món được ghi, rồi loại địa điểm
+// Quán từ OpenStreetMap (mapCategory trả về "" khi không nhận ra): xét tên quán, rồi loại món được ghi, rồi loại địa điểm
 function osmCategory(d) {
   for (const text of [d.name, d.cuisine]) {
     const c = mapCategory(text);
-    if (c !== "Khác") return c;
+    if (c) return c;
   }
   return { cafe: "Đồ uống", fast_food: "Fastfood", ice_cream: "Ăn vặt/Bánh", bakery: "Ăn vặt/Bánh" }[d.amenity] || "Khác";
 }
@@ -208,8 +209,13 @@ const round1 = (x) => Math.round(x * 10) / 10;
 // Nạp nhiều nguồn, mỗi nguồn một cấu trúc khác nhau, đưa về cùng một dạng rồi khử trùng lặp.
 // Bản này dùng nguồn OpenStreetMap; các bộ chuyển đổi còn lại dành cho dữ liệu nhóm tự thu thập hợp lệ.
 // Chuỗi đã ngừng hoạt động nhưng OpenStreetMap chưa xóa (tên đã bỏ dấu):
-// Hot & Cold đóng toàn bộ từ 30/6/2025 (Tuổi Trẻ News), Món Huế đóng từ tháng 10/2019 (VnExpress, PLO).
-const CLOSED_CHAINS = ["tra sua hot cold", "nha hang mon hue"];
+// Hot & Cold đóng toàn bộ từ 30/6/2025 (Tuổi Trẻ News), Món Huế từ tháng 10/2019 (PLO), Gloria Jean's từ 2017 (Znews).
+const CLOSED_CHAINS = ["tra sua hot cold", "nha hang mon hue", "gloria jean s"];
+// Mục không phải quán phục vụ khách bên ngoài
+const NOT_PUBLIC = [
+  "w1360561899", "w1360561900", // "Bếp" và "Phòng khách": hai phòng cách nhau 4 m trong cùng một nhà
+  "n12288952801", "n12288965701", // quán nội bộ trong nhà máy Intel
+];
 
 class MultiSourceLoader {
   static fromOsm(d) {
@@ -217,16 +223,16 @@ class MultiSourceLoader {
   }
   static fromGrab(d) {
     const [lo, hi] = parsePrice(d.priceRange);
-    return { id: "G" + d.merchantID, name: d.name, category: mapCategory(d.cuisine), lat: d.latlng.latitude,
+    return { id: "G" + d.merchantID, name: d.name, category: mapCategory(d.cuisine) || "Khác", lat: d.latlng.latitude,
       lon: d.latlng.longitude, rating: d.rating, priceMin: lo, priceMax: hi, platforms: ["GrabFood"], hours: d.openingHours };
   }
   static fromShopee(d) { // nguồn này chấm theo thang 10
-    return { id: "S" + d.delivery_id, name: d.restaurant_name, category: mapCategory(d.category_name), lat: d.position.lat,
+    return { id: "S" + d.delivery_id, name: d.restaurant_name, category: mapCategory(d.category_name) || "Khác", lat: d.position.lat,
       lon: d.position.lng, rating: round1(d.rating_10 / 2), priceMin: d.min_price, priceMax: d.max_price, platforms: ["ShopeeFood"], hours: d.hours };
   }
   static fromGmaps(d) {
     const [lo, hi] = parsePrice(d.price_text);
-    return { id: "M" + d.place_id, name: d.title, category: mapCategory(d.type), lat: d.location[0],
+    return { id: "M" + d.place_id, name: d.title, category: mapCategory(d.type) || "Khác", lat: d.location[0],
       lon: d.location[1], rating: d.stars, priceMin: lo, priceMax: hi, platforms: ["Google Maps"], hours: d.hours };
   }
   // extraHours: { mã quán: [giờ, nguồn] }, chỉ dùng khi nguồn chính không ghi giờ hoặc ghi không đọc được
@@ -237,7 +243,7 @@ class MultiSourceLoader {
         try {
           let r = makeRestaurant(convert(row));
           if (!r.week && extraHours[r.id]) r = makeRestaurant({ ...r, hours: extraHours[r.id][0], hoursSrc: extraHours[r.id][1] });
-          if (!CLOSED_CHAINS.includes(normalize(r.name))) records.push(r);
+          if (!CLOSED_CHAINS.includes(normalize(r.name)) && !NOT_PUBLIC.includes(r.id)) records.push(r);
         }
         catch (e) { errors.push(`Bản ghi ${i + 1}: ${e.message}`); }
       });
@@ -350,7 +356,7 @@ class RestaurantService {
   get(id) { return this.byId.get(id); }
 
   // KD-Tree lấy quán trong bán kính, bảng băm lọc món / nền tảng, sau đó bỏ các quán
-  // đóng cửa tại thời điểm "when" (null = không xét giờ). knownOnly: chỉ lấy quán có giờ chính xác.
+  // đóng cửa tại thời điểm "when" (null = không xét giờ). knownOnly: chỉ lấy quán có nguồn giờ, bỏ quán ước tính.
   search(lat, lon, km, category = "", platform = "", when = null, knownOnly = false) {
     let found = this.tree.queryRadius(lat, lon, km);
     for (const key of [category && "món:" + category, platform && "app:" + platform]) {
