@@ -52,7 +52,7 @@ function addBasemap(map, el) {
 }
 
 function leafletMap(el, onPick, onSelect) {
-  const map = L.map(el, { preferCanvas: true }).setView([10.8506, 106.7719], 14);
+  const map = L.map(el, { preferCanvas: true, zoomSnap: 0.5 }).setView([10.8506, 106.7719], 14);
   addBasemap(map, el);
   const layer = L.layerGroup().addTo(map);
   let markers = {}, lastArea = "";
