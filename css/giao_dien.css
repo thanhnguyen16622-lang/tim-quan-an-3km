@@ -107,6 +107,7 @@ main { flex: 1; position: relative; min-width: 0; isolation: isolate; }
 
 .map-note { z-index: 1000; left: 60px; right: 70px; }
 .leaflet-top { margin-top: 14px; }
+.leaflet-tooltip { padding: 1px 6px; font-weight: 600; }
 
 dialog { border: 0; border-radius: 6px; padding: 24px; width: min(480px, calc(100vw - 24px)); color: inherit; }
 dialog::backdrop { background: rgba(10,30,60,.5); }
