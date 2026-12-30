@@ -3,6 +3,7 @@
 
 const STAGES = ["stage1", "stage2", "stage3", "stage4"];
 const AREA_GAP_KM = 0.05, AREA_MIN = 3; // hai quán liền nhau trong khu cách nhau tối đa 50 m, khu có từ 3 quán
+const AREA_SHOWN = 20;                  // chỉ hiện các khu đông nhất để bản đồ không bị rối
 
 function setupExplore() {
   const list = (first) => (first ? `<option value="">${first}</option>` : "") + CATEGORIES.map((c) => `<option>${c}</option>`).join("");
@@ -55,12 +56,13 @@ function findTour() {
 }
 
 function findAreas() {
-  state.areas = service.areas(AREA_GAP_KM, AREA_MIN);
+  const all = service.areas(AREA_GAP_KM, AREA_MIN); // C++ đã xếp khu đông nhất lên đầu
+  state.areas = all.slice(0, AREA_SHOWN);
   $("areasNote").hidden = false;
-  $("areasNote").textContent = state.areas.length
-    ? `Có ${state.areas.length} khu trong ${state.found.length} quán đang hiện ở tab Tìm quán. Bấm vào một khu để xem trên bản đồ.`
+  $("areasNote").textContent = all.length
+    ? `Có ${all.length} khu trong ${state.found.length} quán đang hiện ở tab Tìm quán${all.length > AREA_SHOWN ? `, dưới đây là ${AREA_SHOWN} khu đông nhất` : ""}. Bấm vào một khu để xem trên bản đồ.`
     : `Quanh đây không có chỗ nào có từ ${AREA_MIN} quán nằm sát nhau. Hãy tăng bán kính hoặc bỏ bớt bộ lọc.`;
-  $("areasOut").innerHTML = state.areas.slice(0, 20).map((a, i) => `<li class="click"><button data-area="${i}">
+  $("areasOut").innerHTML = state.areas.map((a, i) => `<li class="click"><button data-area="${i}">
     <span><b>${a.places} quán</b> quanh ${escapeHtml(a.middle.name)}<br><small>${a.middle.addr ? escapeHtml(a.middle.addr) + "<br>" : ""}Rộng khoảng ${Math.round(a.radius * 2000)} m</small></span>
     <span class="km">${meters(service.distance([state.lat, state.lon], [a.lat, a.lon]))}</span></button></li>`).join("");
   drawMap();

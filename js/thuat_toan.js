@@ -4,10 +4,10 @@
 // [tên, độ phức tạp, dùng để làm gì]
 const ALGORITHMS = [
   { name: "Tìm kiếm", files: "thuat_toan/tim_kiem.h và các cây trong ctdl", items: [
-    ["Tìm trong bán kính trên KD-Tree", "O(√N + k)", "Tìm quán quanh bạn mà không phải xét hết cả thành phố."],
-    ["Tìm K quán gần nhất trên KD-Tree", "O(log N + K log K)", "Gợi ý quán ngoài bán kính khi quanh bạn có ít quán."],
-    ["Tìm theo tiền tố trên cây Trie", "O(số chữ đã gõ)", "Gợi ý tên quán khi bạn đang gõ."],
-    ["Tìm chuỗi con KMP", "O(n + m)", "Tìm một đoạn bất kỳ trong tên quán ở tab Quản lý."],
+    ["Tìm trong bán kính (KD-Tree)", "O(√N + k)", "Tìm quán quanh bạn mà không phải xét hết cả thành phố."],
+    ["Tìm K quán gần nhất (KD-Tree)", "O(log N + K log K)", "Gợi ý quán ngoài bán kính khi quanh bạn có ít quán."],
+    ["Tìm theo tiền tố (cây Trie)", "O(số chữ đã gõ)", "Gợi ý tên quán khi bạn đang gõ."],
+    ["Tìm chuỗi con (KMP)", "O(n + m)", "Tìm một đoạn bất kỳ trong tên quán ở tab Quản lý."],
     ["Tra bảng băm", "O(1)", "Tìm quán theo mã, lọc theo loại món và nền tảng."],
     ["Tìm kiếm nhị phân", "O(log n)", "Xác định múi vòng xoay mà kim chỉ vào."],
     ["Tìm kiếm tuần tự", "O(n)", "Chỉ dùng làm mốc để so tốc độ với KD-Tree."],
