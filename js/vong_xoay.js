@@ -1,5 +1,5 @@
-// VÒNG XOAY: hình ảnh hóa Roulette Wheel Selection.
-// Mỗi quán chiếm một múi, độ rộng múi tỉ lệ với trọng số rating² / (1 + khoảng cách).
+// VÒNG XOAY: vẽ và quay bánh xe. Tỉ lệ trúng của từng quán và quán trúng do C++ tính
+// (Roulette Wheel Selection, cpp/thuat_toan/chon_ngau_nhien.h).
 "use strict";
 
 const WHEEL_SIZE = 10;
@@ -7,15 +7,10 @@ const SPIN_MS = 9000;   // thời gian quay (mili giây): tăng lên để quay 
 const SPIN_TURNS = 3;   // số vòng quay: giảm xuống để quay chậm hơn
 const WHEEL_COLORS = [["#ffd21f", "#17212e"], ["#c8161d", "#fff"], ["#fff", "#17212e"], ["#0b4a8f", "#fff"]];
 
-// Tính góc bắt đầu, góc kết thúc (độ, theo chiều kim đồng hồ từ đỉnh) của từng quán
+// Góc bắt đầu, góc kết thúc (độ, theo chiều kim đồng hồ từ đỉnh) của từng quán: múi rộng theo tỉ lệ trúng
 function wheelSlices(items) {
-  const total = items.reduce((s, f) => s + rouletteWeight(f), 0);
   let angle = 0;
-  return items.map((f) => {
-    const from = angle;
-    angle += (rouletteWeight(f) / total) * 360;
-    return { f, from, to: angle };
-  });
+  return items.map((f) => ({ f, from: angle, to: (angle += f.probability * 360) }));
 }
 
 // Góc cần quay tới để kim (ở đỉnh) chỉ vào múi trúng, quay thêm ít nhất SPIN_TURNS vòng
@@ -34,19 +29,8 @@ function spinEase(t) {
   return 1 - ((1 - a) / 3) * left ** 3 / total;
 }
 
-// Lấy ngẫu nhiên n quán khác nhau, vẫn ưu tiên theo trọng số
-function sampleDistinct(items, n) {
-  const rest = [...items], out = [];
-  while (rest.length && out.length < n) {
-    const pick = rouletteSelect(rest);
-    const i = rest.findIndex((f) => f.r.id === pick.r.id);
-    out.push(rest.splice(i, 1)[0]);
-  }
-  return out;
-}
-
 function wheelSvg(items) {
-  const at = (deg, r) => [r * Math.sin(rad(deg)), -r * Math.cos(rad(deg))].map((x) => x.toFixed(3)).join(" ");
+  const at = (deg, r) => { const a = (deg * Math.PI) / 180; return [r * Math.sin(a), -r * Math.cos(a)].map((x) => x.toFixed(3)).join(" "); };
   const short = (s) => (s.length > 19 ? s.slice(0, 18) + "…" : s);
   return wheelSlices(items).map(({ f, from, to }, i) => {
     // Múi cuối không được trùng màu với múi đầu
@@ -58,4 +42,4 @@ function wheelSvg(items) {
   }).join("");
 }
 
-if (typeof module !== "undefined") module.exports = { wheelSlices, targetRotation, spinEase, sampleDistinct };
+if (typeof module !== "undefined") module.exports = { wheelSlices, targetRotation, spinEase };

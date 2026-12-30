@@ -1,6 +1,7 @@
-// TẦNG NGHIỆP VỤ: nạp & khử trùng, tìm kiếm, gợi ý, thêm/xóa/sửa, hoàn tác, lịch sử, đo hiệu năng.
+// TẦNG NGHIỆP VỤ: đọc và chuẩn hóa dữ liệu quán, giao việc tính toán cho lõi C++, lưu dữ liệu, ghi lịch sử.
+// Tìm kiếm, sắp xếp, khử trùng, ước tính giờ, đồ thị đều chạy trong C++ (thư mục cpp).
 "use strict";
-if (typeof module !== "undefined") Object.assign(globalThis, require("./ctdl.js"));
+if (typeof module !== "undefined") Object.assign(globalThis, require("./loi_cpp.js"));
 
 const PLATFORMS = ["GrabFood", "ShopeeFood", "beFood", "Google Maps"];
 const CATEGORIES = ["Cơm", "Bún/Phở", "Đồ uống", "Fastfood", "Lẩu/Nướng", "Hải sản", "Món chay", "Món nước ngoài", "Ăn vặt/Bánh", "Khác"];
@@ -99,63 +100,15 @@ function parseHours(text) {
   }
   return week;
 }
-// Quán có mở cửa vào thời điểm { day, minute } không
-function isOpenAt(r, { day, minute }) {
-  const week = r.week || r.guess; // giờ chính xác, nếu không có thì dùng giờ ước tính
-  if (!week) return true;
-  const within = (list, m) => list.some(([a, b]) => a <= m && m < b);
-  return within(week[day], minute) || within(week[(day + 6) % 7], minute + 1440); // ca mở từ tối hôm trước
-}
 // Thứ và phút trong ngày theo giờ Việt Nam, kể cả khi máy đặt múi giờ khác
 function vietnamNow(date = new Date()) {
   const t = new Date(date.getTime() + 7 * 3600e3);
   return { day: (t.getUTCDay() + 6) % 7, minute: t.getUTCHours() * 60 + t.getUTCMinutes() };
 }
 
-// ---------- Ước tính giờ cho quán chưa rõ giờ ----------
-// Các chuỗi có nhiều chi nhánh (tên đã bỏ dấu)
-const BRANDS = ["highlands", "phuc long", "starbucks", "the coffee house", "trung nguyen", "katinat", "cong ca phe", "kfc", "lotteria",
-  "jollibee", "mcdonald", "burger king", "texas chicken", "popeyes", "pizza hut", "domino", "pizza company", "tokyo deli", "baskin robbins"];
-const brandOf = (r) => BRANDS.find((b) => ` ${normalize(r.name)} `.includes(` ${b}`));
-
-function median(list) {
-  const a = [...list].sort((x, y) => x - y), m = a.length >> 1;
-  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
-}
-// Giờ mở, giờ đóng = trung vị của các quán đã biết giờ: ưu tiên cùng chuỗi, không có thì cùng loại món.
-class HoursEstimator {
-  constructor(items) {
-    this.groups = new HashTable(); // "chuỗi:kfc" hoặc "món:Cơm" -> danh sách [giờ mở, giờ đóng]
-    for (const r of items) {
-      if (!r.week) continue;
-      const day = r.week.find((d) => d.length);
-      if (!day) continue;
-      const span = [Math.min(...day.map((x) => x[0])), Math.max(...day.map((x) => x[1]))];
-      for (const key of this._keys(r)) {
-        if (!this.groups.has(key)) this.groups.put(key, []);
-        this.groups.get(key).push(span);
-      }
-    }
-  }
-  _keys(r) { return [brandOf(r) && "chuỗi:" + brandOf(r), "món:" + r.category, "tất cả"].filter(Boolean); }
-  guess(r) {
-    for (const key of this._keys(r)) {
-      const spans = this.groups.get(key) || [];
-      if (spans.length < 2) continue;
-      const round = (x) => Math.round(x / 30) * 30;
-      const open = round(median(spans.map((s) => s[0]))), close = round(median(spans.map((s) => s[1])));
-      // Các chi nhánh lệch nhau quá nhiều thì không đại diện được cho cả chuỗi
-      const near = spans.filter(([a, b]) => Math.abs(a - open) <= 60 && Math.abs(b - close) <= 60).length;
-      if (key.startsWith("chuỗi:") && near * 2 <= spans.length) continue;
-      return DAYS.map(() => [[open, close]]);
-    }
-    return null;
-  }
-}
-
 // ---------- Quán ăn ----------
-// guess: lịch ước tính, chỉ dùng khi chưa có giờ chính xác
-function makeRestaurant(d, guess = null) {
+// Kiểm tra và đưa một quán về dạng chuẩn
+function makeRestaurant(d) {
   const r = {
     id: String(d.id), name: String(d.name ?? "").trim(), category: d.category,
     lat: Number(d.lat), lon: Number(d.lon),
@@ -169,41 +122,15 @@ function makeRestaurant(d, guess = null) {
   if (r.rating !== null && !(r.rating >= 0 && r.rating <= 5)) throw new Error("Điểm phải từ 0 đến 5");
   if (!(r.priceMin >= 0) || !(r.priceMax >= r.priceMin)) throw new Error("Giá cao nhất phải lớn hơn hoặc bằng giá thấp nhất");
   if (r.platforms.some((p) => !PLATFORMS.includes(p))) throw new Error("Nền tảng không hợp lệ");
-  // Lịch 7 ngày tính sẵn từ "hours", không ghi ra tệp khi lưu
+  // Hai thông tin tính ra được, không ghi ra tệp khi lưu:
+  // week: lịch 7 ngày đọc từ "hours"; guess: ca mở cửa ước tính [giờ mở, giờ đóng] khi chưa rõ giờ
   Object.defineProperty(r, "week", { value: parseHours(r.hours), enumerable: false });
-  Object.defineProperty(r, "guess", { value: r.week ? null : guess, enumerable: false });
-  return Object.freeze(r);
+  Object.defineProperty(r, "guess", { value: null, enumerable: false, writable: true });
+  return r;
 }
+const platformBits = (r) => r.platforms.reduce((bits, p) => bits | (1 << PLATFORMS.indexOf(p)), 0);
 
-// ---------- Khử trùng lặp ----------
-function editDistance(a, b) { // Levenshtein, quy hoạch động
-  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
-  for (let i = 1; i <= a.length; i++) {
-    const cur = [i];
-    for (let j = 1; j <= b.length; j++)
-      cur.push(Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)));
-    prev = cur;
-  }
-  return prev[b.length];
-}
-function nameWords(name) {
-  const w = normalize(name).split(" ").filter(Boolean);
-  return w.length > 1 && (w[0] === "quan" || w[0] === "tiem") ? w.slice(1) : w;
-}
-// Hệ số Dice trên các từ; từ dài được sai lệch 1 ký tự
-function nameSimilarity(n1, n2) {
-  const a = nameWords(n1), b = nameWords(n2), rest = [...b];
-  if (!a.length || !b.length) return 0;
-  let common = 0;
-  for (const w of a) {
-    const i = rest.findIndex((x) => x === w || (Math.min(x.length, w.length) >= 4 && editDistance(x, w) <= 1));
-    if (i >= 0) { common++; rest.splice(i, 1); }
-  }
-  const shorter = Math.min(a.length, b.length);
-  if (common === shorter && shorter >= 3) return a.length === b.length ? 1 : 0.95;
-  return (2 * common) / (a.length + b.length);
-}
-
+// ---------- Nạp dữ liệu nhiều nguồn ----------
 const round1 = (x) => Math.round(x * 10) / 10;
 
 // Nạp nhiều nguồn, mỗi nguồn một cấu trúc khác nhau, đưa về cùng một dạng rồi khử trùng lặp.
@@ -249,22 +176,15 @@ class MultiSourceLoader {
       });
     return { records: records.length, errors, items: this.deduplicate(records) };
   }
-  // Gộp các bản ghi của cùng một quán: cách nhau dưới 30 m và tên giống nhau.
-  // Khác nền tảng: tên giống từ 0,8. Cùng nguồn: phải giống từ 0,95 (một quán bị ghi hai lần).
-  // KD-Tree chỉ lấy các quán lân cận để so, nên trung bình O(N·√N) thay vì O(N²).
+  // Gộp các bản ghi của cùng một quán (C++ nhận ra bằng KD-Tree, Levenshtein và Dice), giữ thông tin đầy đủ nhất
   static deduplicate(records) {
-    const tree = new RestaurantKDTree(), out = [];
+    cpp.clearLoading();
+    const groups = [];
     for (const r of records) {
-      let best = null, bestSim = 0;
-      for (const { r: m } of tree.queryRadius(r.lat, r.lon, 0.03)) {
-        const cross = r.platforms.length && m.platforms.length && !r.platforms.some((p) => m.platforms.includes(p));
-        const sim = nameSimilarity(r.name, m.name);
-        if (sim >= (cross ? 0.8 : 0.95) && sim > bestSim) { best = m; bestSim = sim; }
-      }
+      const [size] = sendText(normalize(r.name));
+      const i = cpp.groupOf(r.lat, r.lon, platformBits(r), size), best = groups[i];
       if (!best) {
-        const copy = { ...r, platforms: [...r.platforms], scores: r.rating === null ? [] : [r.rating] };
-        out.push(copy);
-        tree.insert(copy);
+        groups.push({ ...r, scores: r.rating === null ? [] : [r.rating] });
         continue;
       }
       best.platforms = [...new Set([...best.platforms, ...r.platforms])];
@@ -280,163 +200,168 @@ class MultiSourceLoader {
         best.priceMax = Math.max(best.priceMax, r.priceMax);
       }
     }
-    return out.map(makeRestaurant);
+    return groups.map(makeRestaurant);
   }
-}
-
-// ---------- Gợi ý ngẫu nhiên có trọng số ----------
-// Trọng số = điểm² / (1 + khoảng cách). Quán chưa có điểm được tính 3 điểm (mức giữa),
-// nên khi chưa ai chấm điểm thì quán càng gần càng dễ trúng.
-const rouletteWeight = (f) => Math.max(f.r.rating ?? 3, 0.1) ** 2 / (1 + f.distance);
-function rouletteSelect(items, random = Math.random) { // O(n)
-  if (!items.length) return null;
-  const total = items.reduce((s, f) => s + rouletteWeight(f), 0);
-  const spin = random() * total; // vị trí kim dừng trên bánh xe
-  let acc = 0;
-  for (const f of items) {
-    const w = rouletteWeight(f);
-    acc += w;
-    if (spin < acc) return { ...f, probability: w / total };
-  }
-  const last = items[items.length - 1];
-  return { ...last, probability: rouletteWeight(last) / total };
 }
 
 // ---------- Dịch vụ chính ----------
 // storage: { get(key) -> object | null, set(key, object) }
+// Mỗi quán có một số thứ tự; C++ trả về số thứ tự, bảng "items" cho biết thông tin đầy đủ của quán đó.
 class RestaurantService {
   constructor(sources, storage) {
     this.sources = sources;
     this.storage = storage;
-    this.undoStack = new HistoryStack();
-    this.history = new LinkedList();
-    for (const h of storage.get("lich_su") || []) this.history.addFirst(h);
+    this.history = (storage.get("lich_su") || []).reverse(); // mới nhất đứng đầu
     const saved = storage.get("quan_an");
     this._index(saved ? saved.map(makeRestaurant) : MultiSourceLoader.load(sources).items);
   }
   reset() { // bỏ mọi chỉnh sửa, nạp lại từ nguồn
     this._index(MultiSourceLoader.load(this.sources).items);
-    this.undoStack.clear();
     this.storage.set("quan_an", null);
   }
   replaceAll(items) {
     this._index(items);
-    this.undoStack.clear();
     this._save();
-  }
-  _make(d) { // tạo quán, kèm giờ ước tính nếu chưa rõ giờ
-    const r = makeRestaurant(d);
-    return r.week ? r : makeRestaurant(d, this.estimator.guess(r));
   }
   _index(list) {
-    this.estimator = new HoursEstimator(list);
-    const items = list.map((r) => this._make(r));
-    this.byId = new HashTable();
-    this.index = new HashTable(); // "món:Cơm" hoặc "app:GrabFood" -> tập mã quán
-    for (const r of items) this._link(r);
-    this.tree = new RestaurantKDTree(items);
+    this.items = list;
+    cpp.clearLoading();
+    for (const r of list) if (r.week) { this._draft(r); cpp.learnHours(); }
+    for (const r of list) { this._draft(r); cpp.queueDraft(); }
+    cpp.buildEngine();
   }
-  _keys(r) { return ["món:" + r.category, ...r.platforms.map((p) => "app:" + p)]; }
-  _link(r) {
-    this.byId.put(r.id, r);
-    for (const k of this._keys(r)) {
-      if (!this.index.has(k)) this.index.put(k, new HashTable());
-      this.index.get(k).put(r.id, true);
+  // Gửi một quán sang C++. Quán chưa rõ giờ thì nhận về giờ ước tính.
+  _draft(r) {
+    const [codeSize, nameSize] = sendText(r.id, normalize(r.name));
+    cpp.draftPlace(r.lat, r.lon, r.rating ?? -1, CATEGORIES.indexOf(r.category), platformBits(r), r.week ? 0 : 1, codeSize, nameSize);
+    if (r.week) r.week.forEach((shifts, day) => shifts.forEach(([open, close]) => cpp.draftShift(day, open, close)));
+    else if (cpp.guessHours()) {
+      r.guess = readNumbers(2);
+      for (let day = 0; day < 7; day++) cpp.draftShift(day, ...r.guess);
     }
-  }
-  _put(r) { this._link(r); this.tree.insert(r); }
-  _take(r) {
-    this.byId.remove(r.id);
-    for (const k of this._keys(r)) this.index.get(k).remove(r.id);
-    this.tree.remove(r);
   }
   _save() { this.storage.set("quan_an", this.all()); }
+  _slot(id) { return cpp.findCode(...sendText(id)); } // bảng băm
+  // Số thứ tự và khoảng cách mà C++ trả về -> [{ distance, r }]
+  _found(count) {
+    const a = readNumbers(2 * count);
+    return Array.from({ length: count }, (_, i) => ({ distance: a[2 * i + 1], r: this.items[a[2 * i]] }));
+  }
+  _places(count) { return readNumbers(count).map((i) => this.items[i]); }
 
-  all() { return this.byId.values().sort((a, b) => (a.id < b.id ? -1 : 1)); }
-  get(id) { return this.byId.get(id); }
+  get size() { return cpp.placeCount(); }
+  get undoCount() { return cpp.undoCount(); }
+  get(id) { return this.items[this._slot(id)]; }
 
-  // KD-Tree lấy quán trong bán kính, bảng băm lọc món / nền tảng, sau đó bỏ các quán
-  // đóng cửa tại thời điểm "when" (null = không xét giờ). knownOnly: chỉ lấy quán có nguồn giờ, bỏ quán ước tính.
-  search(lat, lon, km, category = "", platform = "", when = null, knownOnly = false) {
-    let found = this.tree.queryRadius(lat, lon, km);
-    for (const key of [category && "món:" + category, platform && "app:" + platform]) {
-      if (!key) continue;
-      const ids = this.index.get(key);
-      found = ids ? found.filter((f) => ids.has(f.r.id)) : [];
-    }
-    if (!when) return found;
-    const open = found.filter((f) => isOpenAt(f.r, when));
-    this.closedCount = found.length - open.length;
-    this.guessCount = open.filter((f) => !f.r.week).length;
-    return knownOnly ? open.filter((f) => f.r.week) : open;
+  // ---------- Tìm kiếm ----------
+  // filter = { category, platform, when, hours }. when = null: không xét giờ mở cửa.
+  // hours = "known": bỏ quán chỉ có giờ ước tính; "guessed": chỉ lấy các quán đó.
+  _filter({ category = "", platform = "", when = null, hours = "" } = {}) {
+    cpp.setFilter(CATEGORIES.indexOf(category), PLATFORMS.indexOf(platform), when ? when.day : -1, when ? when.minute : 0,
+      ["", "known", "guessed"].indexOf(hours));
+  }
+  search(lat, lon, km, filter) { // trong bán kính
+    this._filter(filter);
+    const found = this._found(cpp.searchRadius(lat, lon, km));
+    this.closedCount = cpp.closedCount();
+    this.guessCount = cpp.guessCount();
+    this.visited = cpp.visitedCount();
+    return found;
+  }
+  nearest(lat, lon, k, filter) { // K quán gần nhất, không giới hạn bán kính
+    this._filter(filter);
+    return this._found(cpp.searchNearest(lat, lon, k));
+  }
+  // Gợi ý tên khi đang gõ: "hig cof" -> Highlands Coffee
+  suggest(text, lat, lon, limit) {
+    const total = cpp.suggestNames(...sendText(normalize(text)), lat, lon, limit);
+    return { total, items: this._found(Math.min(total, limit)) };
+  }
+  findByText(text) { return this._places(cpp.findText(...sendText(normalize(text)))); } // tên chứa đoạn chữ này, theo A-Z
+
+  // ---------- Sắp xếp ----------
+  top(k, by) { return this._found(cpp.topHits(k, by === "rating" ? 1 : 0)); } // K quán đứng đầu của lần search gần nhất
+  page(from, count) { return this._places(cpp.listNames(from, count)); }      // theo tên A-Z
+  all() { return this.page(0, this.size); }
+
+  // ---------- Vòng xoay ----------
+  // Các quán kèm tỉ lệ trúng
+  wheel(found) {
+    cpp.wheelClear();
+    for (const f of found) cpp.wheelAdd(f.r.rating ?? -1, f.distance);
+    return found.map((f, i) => ({ ...f, probability: cpp.wheelChance(i) }));
+  }
+  spin(random = Math.random()) { return cpp.wheelPick(random); } // vị trí quán trúng
+  sample(n) { return this._found(cpp.sampleHits(n, Math.floor(Math.random() * 2 ** 52))); }
+
+  // Khoảng cách (km) giữa hai điểm [vĩ độ, kinh độ]
+  distance(a, b) { return cpp.distanceKm(...a, ...b); }
+
+  // ---------- Đồ thị ----------
+  // Lộ trình ngắn nhất ghé lần lượt mỗi loại món một quán
+  tour(lat, lon, km, categories, backHome, filter) {
+    this._filter(filter);
+    const c = categories.map((x) => CATEGORIES.indexOf(x));
+    const count = cpp.planTour(lat, lon, km, c.length, c[0], c[1] ?? 0, c[2] ?? 0, c[3] ?? 0, backHome ? 1 : 0);
+    const [length, greedy, vertices, edges, ...stops] = readNumbers(4 + count);
+    return { length, greedy, vertices, edges, stops: stops.map((i) => this.items[i]) };
+  }
+  // Các khu nhiều quán trong kết quả của lần search gần nhất
+  areas(gapKm, minPlaces) {
+    const count = cpp.findAreas(gapKm, minPlaces), a = readNumbers(5 * count);
+    return Array.from({ length: count }, (_, i) => {
+      const [places, lat, lon, radius, middle] = a.slice(5 * i, 5 * i + 5);
+      return { places, lat, lon, radius, middle: this.items[middle] };
+    });
+  }
+  // Các đường KD-Tree dùng để chia bản đồ
+  splitLines(lat, lon, km, depth) {
+    const count = cpp.splitLines(lat, lon, km, depth), a = readNumbers(6 * count);
+    return Array.from({ length: count }, (_, i) => {
+      const [lat1, lon1, lat2, lon2, axis, level] = a.slice(6 * i, 6 * i + 6);
+      return { from: [lat1, lon1], to: [lat2, lon2], axis, depth: level };
+    });
   }
 
+  // ---------- Thêm, sửa, xóa, hoàn tác ----------
+  // Mỗi lần thêm hoặc sửa, C++ cấp số thứ tự mới bằng số quán đang có trong "items"
   add(data) {
     let n = 1;
-    while (this.byId.has("U" + n)) n++;
-    const r = this._make({ ...data, id: "U" + n });
-    this._put(r);
-    this.undoStack.push({ kind: "add", r });
-    this._save();
-    return r;
-  }
-  remove(id) {
-    const r = this.get(id);
-    this._take(r);
-    this.undoStack.push({ kind: "remove", r });
+    while (this._slot("U" + n) >= 0) n++;
+    const r = makeRestaurant({ ...data, id: "U" + n });
+    this._draft(r);
+    this.items[cpp.addDraft()] = r;
     this._save();
     return r;
   }
   update(id, data) {
-    const old = this.get(id), r = this._make({ ...old, ...data, id });
-    this._take(old);
-    this._put(r);
-    this.undoStack.push({ kind: "update", r: old });
+    const slot = this._slot(id), r = makeRestaurant({ ...this.items[slot], ...data, id });
+    this._draft(r);
+    this.items[cpp.updateDraft(slot)] = r;
     this._save();
     return r;
   }
-  undo() { // LIFO
-    const a = this.undoStack.pop();
-    if (!a) return null;
-    if (a.kind !== "remove") this._take(this.get(a.r.id));
-    if (a.kind !== "add") this._put(a.r);
+  remove(id) {
+    const slot = this._slot(id);
+    cpp.removePlace(slot);
     this._save();
-    return { add: "Đã gỡ quán vừa thêm: ", remove: "Đã khôi phục ", update: "Đã trả lại thông tin cũ của " }[a.kind] + a.r.name;
+    return this.items[slot];
+  }
+  undo() { // ngăn xếp: thao tác sau cùng được hoàn tác trước
+    if (!cpp.undoChange()) return null;
+    const [restored, dropped] = readNumbers(2).map((i) => this.items[i]);
+    this._save();
+    if (!restored) return "Đã gỡ quán vừa thêm: " + dropped.name;
+    return (dropped ? "Đã trả lại thông tin cũ của " : "Đã khôi phục ") + restored.name;
   }
 
+  // ---------- Lịch sử ----------
   log(kind, detail) {
-    this.history.addFirst({ time: new Date().toLocaleString("vi-VN"), kind, detail });
-    this.storage.set("lich_su", this.history.first(100).reverse());
+    this.history = [{ time: new Date().toLocaleString("vi-VN"), kind, detail }, ...this.history].slice(0, 100);
+    this.storage.set("lich_su", [...this.history].reverse()); // tệp lưu từ cũ đến mới
   }
-  clearHistory() { this.history.clear(); this.storage.set("lich_su", []); }
-}
-
-// ---------- Đo hiệu năng ----------
-function linearSearch(items, lat, lon, km) {
-  const out = [];
-  for (const r of items) {
-    const distance = haversine(lat, lon, r.lat, r.lon);
-    if (distance <= km) out.push({ distance, r });
-  }
-  return out;
-}
-function benchmark(n, queries = 300) {
-  const rnd = (half) => (Math.random() * 2 - 1) * half;
-  const items = Array.from({ length: n }, (_, i) => ({ id: "R" + i, lat: 10.85 + rnd(0.18), lon: 106.77 + rnd(0.18), rating: 4 }));
-  const points = Array.from({ length: queries }, () => [10.85 + rnd(0.12), 106.77 + rnd(0.12)]);
-  const tree = new RestaurantKDTree(items);
-  // Chạy nháp cho trình duyệt tối ưu mã trước khi đo
-  for (const [a, b] of points) { tree.queryRadius(a, b, 3); linearSearch(items, a, b, 3); }
-  let visited = 0, kdCount = 0, liCount = 0;
-  let t = performance.now();
-  for (const [a, b] of points) { kdCount += tree.queryRadius(a, b, 3).length; visited += tree.visited; }
-  const kd = (performance.now() - t) / queries;
-  t = performance.now();
-  for (const [a, b] of points) liCount += linearSearch(items, a, b, 3).length;
-  const linear = (performance.now() - t) / queries;
-  if (kdCount !== liCount) throw new Error("Hai cách tìm cho kết quả khác nhau");
-  return { n, kd, linear, visited: visited / queries, found: kdCount / queries };
+  clearHistory() { this.history = []; this.storage.set("lich_su", []); }
 }
 
 if (typeof module !== "undefined")
-  module.exports = { normalize, mapCategory, osmCategory, parsePrice, parseHours, isOpenAt, vietnamNow, HoursEstimator, nameSimilarity, makeRestaurant, MultiSourceLoader, rouletteSelect, rouletteWeight, RestaurantService, linearSearch, benchmark };
+  module.exports = { PLATFORMS, CATEGORIES, normalize, mapCategory, osmCategory, parsePrice, parseHours, vietnamNow, makeRestaurant, MultiSourceLoader, RestaurantService };

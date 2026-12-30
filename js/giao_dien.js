@@ -1,4 +1,4 @@
-// GIAO DIỆN: nối các nút bấm với tầng nghiệp vụ.
+// GIAO DIỆN: nối các nút bấm với tầng nghiệp vụ. Trang bắt đầu chạy ở hàm start() cuối tệp.
 "use strict";
 
 const $ = (id) => document.getElementById(id);
@@ -19,8 +19,7 @@ const ratingText = (r) => (r.rating === null ? "chưa có điểm" : `${r.rating
 const moneyText = (r) => (r.priceMax ? `, giá ${priceText(r)}` : "");
 // Giờ mở cửa của hôm nay
 function hoursText(r) {
-  if (r.guess) return `Khoảng ${r.guess[0].map(([a, b]) => `${clock(a)}–${clock(b)}`)} (ước tính)`;
-  if (!r.week) return "Chưa rõ giờ mở cửa";
+  if (!r.week) return r.guess ? `Khoảng ${clock(r.guess[0])}–${clock(r.guess[1])} (ước tính)` : "Chưa rõ giờ mở cửa";
   const today = r.week[vietnamNow().day];
   if (!today.length) return "Hôm nay nghỉ";
   if (today[0][0] === 0 && today[0][1] === 1440) return "Mở cửa cả ngày";
@@ -57,49 +56,74 @@ const storage = {
 };
 // Xóa dữ liệu mô phỏng của bản cũ còn lưu trong trình duyệt
 try { for (const k of ["quan_an", "lich_su"]) localStorage.removeItem("quan3km_" + k); } catch { /* bỏ qua */ }
-const SOURCES = { osm: QUAN_OSM, extraHours: GIO_BO_SUNG };
-let service;
-try { service = new RestaurantService(SOURCES, storage); }
-catch { storage.set("quan_an", null); service = new RestaurantService(SOURCES, storage); }
-
-const state = { lat: PLACES[0][1], lon: PLACES[0][2], found: [], chosen: null, editing: null };
-const map = createMap($("map"), pickPlace, selectFromMap);
+let service, map; // được tạo trong hàm start()
+const state = { lat: PLACES[0][1], lon: PLACES[0][2], found: [], chosen: null, editing: null, tour: null, areas: [], manageLimit: 100 };
 
 // ---------- Tìm quán ----------
 function filterText() {
   return [$("category").value || "Tất cả món", $("platform").value || "mọi nền tảng", `${$("radius").value} km`, `lúc ${clock(eatWhen().minute)}`].join(", ");
 }
+const hoursFilter = () => ($("knownOnly").checked ? "known" : "");
+const searchFilter = () => ({ category: $("category").value, platform: $("platform").value, when: eatWhen(), hours: hoursFilter() });
+const searchNow = () => service.search(state.lat, state.lon, Number($("radius").value), searchFilter());
+
+function resultRow({ distance, r }) {
+  return `<li class="click"><button data-id="${escapeHtml(r.id)}">
+    <span><b>${escapeHtml(r.name)}</b><br><small><i class="dot" style="background:${COLORS[r.category]}"></i>${escapeHtml(r.category)}${moneyText(r)}<br>${hoursText(r)}</small></span>
+    <span class="km">${distance.toFixed(2)} km${r.rating === null ? "" : `<br><small>${r.rating.toFixed(1)}/5</small>`}</span></button></li>`;
+}
+// Bấm vào một dòng kết quả thì đưa quán đó ra giữa bản đồ
+function focusFromList(e) {
+  const id = e.target.closest("[data-id]")?.dataset.id;
+  if (!id) return;
+  const r = service.get(id);
+  map.focus({ r, distance: service.distance([state.lat, state.lon], [r.lat, r.lon]) });
+}
 function refresh() {
   const km = Number($("radius").value);
-  $("radiusText").textContent = `${km.toLocaleString("vi-VN")} km`;
-  state.found = service.search(state.lat, state.lon, km, $("category").value, $("platform").value, eatWhen(), $("knownOnly").checked);
+  $("radiusText").textContent = kmText(km);
+  state.found = searchNow();
   $("when").options[0].textContent = `Bây giờ (${clock(vietnamNow().minute)})`;
   if (!state.found.some((f) => f.r.id === state.chosen?.r.id)) state.chosen = null;
 
-  const rows = topK(state.found, Number($("k").value), $("sort").value);
-  $("results").innerHTML = rows.map(({ distance, r }) => `<li class="click"><button data-id="${escapeHtml(r.id)}">
-      <span><b>${escapeHtml(r.name)}</b><br><small><i class="dot" style="background:${COLORS[r.category]}"></i>${escapeHtml(r.category)}${moneyText(r)}<br>${hoursText(r)}</small></span>
-      <span class="km">${distance.toFixed(2)} km${r.rating === null ? "" : `<br><small>${r.rating.toFixed(1)}/5</small>`}</span></button></li>`).join("");
+  $("results").innerHTML = service.top(Number($("k").value), $("sort").value).map(resultRow).join("");
   const time = clock(eatWhen().minute), hidden = service.closedCount ? ` Đã ẩn ${service.closedCount} quán đóng cửa.` : "";
   const guessed = service.guessCount && !$("knownOnly").checked ? `, trong đó ${service.guessCount} quán tính theo giờ ước tính` : "";
   const app = $("platform").value;
   $("summary").textContent = state.found.length
-    ? `Có ${state.found.length} quán mở cửa lúc ${time}${guessed}.${hidden} KD-Tree đã xét ${service.tree.visited} trong ${service.tree.size} quán.`
+    ? `Có ${state.found.length} quán mở cửa lúc ${time}${guessed}.${hidden} KD-Tree chỉ xét ${service.visited} trong ${service.size} quán.`
     : app ? `Quanh đây chưa có quán nào được đánh dấu có trên ${app}. Bấm vào một quán để tra trên ${app}, rồi đánh dấu ở tab Quản lý.`
     : `Không có quán nào mở cửa lúc ${time}.${hidden} Hãy tăng bán kính, đổi giờ ăn hoặc bỏ bớt bộ lọc.`;
   $("suggest").disabled = !state.found.length;
+  drawBeyond(km);
+  clearExplore();
   drawSign();
   drawMap();
   drawManage();
 }
+// Quanh đây ít quán thì gợi ý thêm vài quán gần nhất ở ngoài bán kính
+function drawBeyond(km) {
+  const extra = state.found.length >= 5 ? []
+    : service.nearest(state.lat, state.lon, state.found.length + 5, searchFilter()).filter((f) => f.distance > km);
+  $("beyond").hidden = !extra.length;
+  $("beyondList").innerHTML = extra.map(resultRow).join("");
+}
 function drawMap() {
   const km = Number($("radius").value);
-  let lines = [];
-  if ($("showTree").checked) {
-    const box = boundingBox(state.lat, state.lon, km);
-    lines = service.tree.splitLines(box.low, box.high, 12);
-  }
-  map.draw({ lat: state.lat, lon: state.lon, km, found: state.found, chosenId: state.chosen?.r.id, lines });
+  const lines = $("showTree").checked ? service.splitLines(state.lat, state.lon, km, 12) : [];
+  map.draw({ lat: state.lat, lon: state.lon, km, found: state.found, chosenId: state.chosen?.r.id, lines, tour: state.tour, areas: state.areas });
+}
+// Gõ tới đâu gợi ý tới đó. Không có quán nào có từ bắt đầu như vậy thì tìm ở giữa các từ.
+function drawHints() {
+  const text = $("nameSearch").value;
+  $("nameHints").hidden = !normalize(text);
+  if (!normalize(text)) return;
+  const { total, items } = service.suggest(text, state.lat, state.lon, 8);
+  const rows = total ? items : service.findByText(text).slice(0, 8)
+    .map((r) => ({ r, distance: service.distance([state.lat, state.lon], [r.lat, r.lon]) }));
+  $("nameHints").innerHTML = rows.map(resultRow).join("") +
+    (total > rows.length ? `<li><small>Còn ${total - rows.length} quán khác, gõ thêm để thu hẹp.</small></li>` : "") ||
+    "<li><small>Không có quán nào tên như vậy.</small></li>";
 }
 function drawSign() {
   const c = state.chosen;
@@ -117,11 +141,11 @@ function drawSign() {
 const wheel = { items: [], rotation: 0, frame: 0 };
 function fillWheel() {
   const mode = $("wheelMode").value;
-  wheel.items = mode === "random" ? sampleDistinct(state.found, WHEEL_SIZE) : topK(state.found, WHEEL_SIZE, mode);
+  wheel.items = mode === "random" ? service.sample(WHEEL_SIZE) : service.top(WHEEL_SIZE, mode);
   drawWheel();
 }
 function drawWheel() {
-  const total = wheel.items.reduce((s, f) => s + rouletteWeight(f), 0);
+  wheel.items = service.wheel(wheel.items); // C++ tính tỉ lệ trúng của từng quán
   wheel.rotation = 0;
   turnWheel(0);
   $("wheel").classList.remove("done");
@@ -129,7 +153,7 @@ function drawWheel() {
   $("wheel").innerHTML = wheelSvg(wheel.items);
   $("wheelResult").innerHTML = "";
   $("wheelList").innerHTML = wheel.items.map((f) => `<li class="manage"><span><b>${escapeHtml(f.r.name)}</b><br>
-    <small>${f.distance.toFixed(2)} km, ${ratingText(f.r)}, tỉ lệ ${(rouletteWeight(f) / total * 100).toFixed(1)}%</small></span>
+    <small>${f.distance.toFixed(2)} km, ${ratingText(f.r)}, tỉ lệ ${(f.probability * 100).toFixed(1)}%</small></span>
     <button data-drop="${escapeHtml(f.r.id)}" aria-label="Bỏ ${escapeHtml(f.r.name)}" ${wheel.items.length < 2 ? "disabled" : ""}>Bỏ</button></li>`).join("");
 }
 function openWheel() {
@@ -151,11 +175,12 @@ function setSpinning(on) {
   $("spin").textContent = on ? "Đang quay..." : "Quay";
 }
 function spin() {
-  // Chọn quán trước bằng Roulette Wheel Selection, sau đó cho vòng quay dừng đúng múi đó
-  const win = { ...rouletteSelect(wheel.items), count: wheel.items.length };
+  // C++ chọn quán trúng trước (Roulette Wheel Selection), sau đó cho vòng quay dừng đúng múi đó
+  const index = service.spin();
+  const win = { ...wheel.items[index], count: wheel.items.length };
   const slices = wheelSlices(wheel.items);
   const from = wheel.rotation;
-  const to = targetRotation(from, slices.find((s) => s.f.r.id === win.r.id));
+  const to = targetRotation(from, slices[index]);
   const start = performance.now();
   let lastSlice = -1;
   $("wheelResult").innerHTML = $("confetti").innerHTML = "";
@@ -213,16 +238,25 @@ function selectFromMap(id) {
 
 // ---------- Quản lý ----------
 function drawManage() {
-  const key = normalize($("nameFilter").value);
-  let list = service.all().filter((r) => normalize(r.name).includes(key));
+  const text = normalize($("nameFilter").value), limit = state.manageLimit;
+  let shown, total, order = "theo tên A–Z";
   if ($("needHours").checked) { // quán cần bổ sung giờ, gần vị trí đang chọn trước
-    const far = (r) => haversine(state.lat, state.lon, r.lat, r.lon);
-    list = list.filter((r) => !r.week).map((r) => [far(r), r]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+    const named = new Set(service.findByText(text));
+    shown = service.nearest(state.lat, state.lon, service.size, { hours: "guessed" }).map((f) => f.r).filter((r) => named.has(r));
+    total = shown.length;
+    order = "gần bạn trước";
+  } else if (text) {
+    shown = service.findByText(text);
+    total = shown.length;
+  } else { // cây AVL đã giữ sẵn thứ tự A-Z nên chỉ cần lấy đúng số quán cần hiện
+    shown = service.page(0, limit);
+    total = service.size;
   }
-  const shown = list.slice(0, 100);
-  $("undo").disabled = !service.undoStack.size;
-  $("undo").textContent = service.undoStack.size ? `Hoàn tác (${service.undoStack.size})` : "Hoàn tác";
-  $("manageSummary").textContent = list.length > 100 ? `${list.length} quán, đang hiện 100 quán đầu. Gõ tên để thu hẹp.` : `${list.length} quán`;
+  shown = shown.slice(0, limit);
+  $("undo").disabled = !service.undoCount;
+  $("undo").textContent = service.undoCount ? `Hoàn tác (${service.undoCount})` : "Hoàn tác";
+  $("manageSummary").textContent = `${total} quán, ${order}` + (total > shown.length ? `, đang hiện ${shown.length} quán đầu.` : ".");
+  $("moreBox").hidden = total <= shown.length;
   $("manageList").innerHTML = shown.map((r) => `<li class="manage"><span><b>${escapeHtml(r.name)}</b><br><small>${escapeHtml(r.category)}, ${ratingText(r)}${moneyText(r)}<br>${r.addr ? escapeHtml(r.addr) + "<br>" : ""}${hoursText(r)}</small></span>
     <span>${r.week ? "" : `<a href="${escapeHtml(mapsLink(r))}" target="_blank" rel="noopener">Tra giờ</a> `}<button data-edit="${escapeHtml(r.id)}" aria-label="Sửa ${escapeHtml(r.name)}">Sửa</button> <button data-del="${escapeHtml(r.id)}" aria-label="Xóa ${escapeHtml(r.name)}">Xóa</button></span></li>`).join("");
 }
@@ -290,39 +324,29 @@ function download(name, text, type) {
 }
 function csvText() {
   const q = (s) => `"${String(s).replace(/"/g, '""')}"`;
-  const rows = topK(state.found, Infinity).map(({ distance, r }) =>
+  const rows = service.top(state.found.length).map(({ distance, r }) =>
     [r.id, q(r.name), q(r.category), distance.toFixed(3), r.rating ?? "", r.priceMin || "", r.priceMax || "", q(r.hours || hoursText(r)), q(r.addr), q(r.platforms.join("; ")), r.lat, r.lon].join(","));
   return "\ufeff" + ["Mã,Tên quán,Loại món,Khoảng cách (km),Điểm,Giá từ,Giá đến,Giờ mở cửa,Địa chỉ,Nền tảng,Vĩ độ,Kinh độ", ...rows].join("\r\n");
 }
 
-// ---------- Lịch sử, đo tốc độ ----------
+// ---------- Lịch sử ----------
 function drawHistory() {
-  const list = service.history.first(50);
+  const list = service.history.slice(0, 50);
   $("clearHistory").disabled = !list.length;
   $("historyList").innerHTML = list.map((h) => `<li><b>${escapeHtml(h.kind)}</b> <small>${escapeHtml(h.time)}</small><br>${escapeHtml(h.detail)}</li>`).join("")
     || "<li>Chưa có lần tìm nào.</li>";
 }
-function runBenchmark() {
-  $("bench").disabled = true;
-  $("benchOut").innerHTML = '<p class="summary">Đang đo...</p>';
-  setTimeout(() => { // nhường trình duyệt vẽ chữ "Đang đo"
-    benchmark(10000); // chạy nháp để trình duyệt tối ưu mã, bỏ kết quả này
-    const rows = [1000, 2000, 5000, 10000].map((n) => benchmark(n));
-    const us = (ms) => (ms * 1000).toFixed(1);
-    $("benchOut").innerHTML = `<table><tr><th>Số quán</th><th>KD-Tree (µs)</th><th>Lần lượt (µs)</th><th>Nhanh hơn</th><th>Số nút xét</th></tr>${rows.map((r) =>
-      `<tr><td>${r.n.toLocaleString("vi-VN")}</td><td>${us(r.kd)}</td><td>${us(r.linear)}</td><td>${r.kd > 0 ? (r.linear / r.kd).toFixed(1) + " lần" : "–"}</td><td>${r.visited.toFixed(0)}</td></tr>`).join("")}</table>
-      <div class="controls"><p class="hint" style="margin-top:0!important">Trung bình mỗi lần tìm, đo 300 lần. Hai cách luôn cho cùng số kết quả.</p></div>`;
-    $("bench").disabled = false;
-  }, 50);
-}
 
-// ---------- Khởi tạo & gắn sự kiện ----------
+// ---------- Điền sẵn các ô chọn, gắn sự kiện ----------
 const options = (list, all) => (all ? `<option value="">${all}</option>` : "") + list.map((x) => `<option>${x}</option>`).join("");
 $("place").innerHTML = PLACES.map((p, i) => `<option value="${i}">${p[0]}</option>`).join("") + '<option value="custom" hidden></option>';
 $("category").innerHTML = options(CATEGORIES, "Tất cả");
 $("platform").innerHTML = options(PLATFORMS, "Tất cả");
 $("form").elements.category.innerHTML = options(CATEGORIES);
 $("platformBoxes").innerHTML = PLATFORMS.map((p) => `<label><input type="checkbox" value="${p}">${p}</label>`).join("");
+
+setupExplore();
+setupAlgorithms();
 
 document.querySelector("nav").onclick = (e) => {
   const tab = e.target.dataset.tab;
@@ -346,15 +370,12 @@ $("when").onchange = () => {
 };
 $("eatTime").onchange = searchChanged;
 // Mỗi 20 giây xem có quán nào vừa mở hoặc đóng cửa thì cập nhật
-let shown = vietnamNow();
-setInterval(() => {
-  const now = vietnamNow();
-  if (now.minute === shown.minute || document.querySelector("dialog[open]")) return;
-  const before = shown;
-  shown = now;
-  $("when").options[0].textContent = `Bây giờ (${clock(now.minute)})`;
-  if ($("when").value === "now" && service.all().some((r) => isOpenAt(r, before) !== isOpenAt(r, now))) refresh();
-}, 20000);
+function checkOpening() {
+  if (document.querySelector("dialog[open]")) return;
+  $("when").options[0].textContent = `Bây giờ (${clock(vietnamNow().minute)})`;
+  const ids = (found) => found.map((f) => f.r.id).join();
+  if ($("when").value === "now" && ids(searchNow()) !== ids(state.found)) refresh();
+}
 $("knownOnly").onchange = refresh;
 $("sort").onchange = $("k").onchange = refresh;
 $("showTree").onchange = drawMap;
@@ -364,7 +385,7 @@ $("wheelMode").onchange = fillWheel;
 $("wheelClose").onclick = () => $("wheelBox").close();
 $("wheelBox").onclose = () => { // đóng giữa chừng thì hủy lượt quay
   cancelAnimationFrame(wheel.frame);
-  if (state.chosen) { map.focus(state.chosen.r.id); $("sign").scrollIntoView({ block: "nearest" }); }
+  if (state.chosen) { map.focus(state.chosen); $("sign").scrollIntoView({ block: "nearest" }); }
 };
 $("wheelList").onclick = (e) => {
   const id = e.target.dataset.drop;
@@ -385,13 +406,22 @@ $("gps").onclick = () => {
     $("place").selectedOptions[0].textContent = "Vị trí hiện tại của bạn";
     const m = Math.round(coords.accuracy);
     let text = `Đã định vị, sai số khoảng ${m >= 1000 ? (m / 1000).toFixed(1) + " km" : m + " m"}.`;
-    if (!service.search(state.lat, state.lon, 5).length)
+    const [near] = service.nearest(state.lat, state.lon, 1);
+    if (!near || near.distance > 5)
       text += " Quanh bạn chưa có quán nào trong dữ liệu (dữ liệu chỉ có TP. Hồ Chí Minh). Hãy chọn một địa điểm trong danh sách trên.";
     done(text);
   }, fail, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
 };
-$("results").onclick = (e) => { const b = e.target.closest("[data-id]"); if (b) map.focus(b.dataset.id); };
-$("nameFilter").oninput = $("needHours").onchange = drawManage;
+$("results").onclick = $("beyondList").onclick = focusFromList;
+$("nameSearch").oninput = $("nameSearch").onfocus = drawHints;
+$("nameHints").onclick = (e) => { focusFromList(e); $("nameHints").hidden = true; };
+document.addEventListener("click", (e) => { if (!e.target.closest(".lookup")) $("nameHints").hidden = true; });
+$("nameSearch").onkeydown = (e) => {
+  if (e.key === "Escape") $("nameHints").hidden = true;
+  if (e.key === "Enter") $("nameHints").querySelector("button")?.click();
+};
+$("nameFilter").oninput = $("needHours").onchange = () => { state.manageLimit = 100; drawManage(); };
+$("more").onclick = () => { state.manageLimit += 100; drawManage(); };
 $("add").onclick = () => openEditor(null);
 $("undo").onclick = undo;
 $("cancel").onclick = () => $("editor").close();
@@ -425,10 +455,22 @@ $("reset").onclick = () => { // bấm hai lần để xác nhận vì thao tác 
   }
   service.reset();
   refresh();
-  toast(`Đã nạp lại ${service.tree.size} quán`);
+  toast(`Đã nạp lại ${service.size} quán`);
 };
 $("clearHistory").onclick = () => { service.clearHistory(); drawHistory(); };
-$("bench").onclick = runBenchmark;
 
-refresh();
-drawHistory();
+async function start() {
+  try { await startCpp(); }
+  catch {
+    $("summary").textContent = "Trình duyệt này không chạy được phần C++ của trang (WebAssembly). Hãy cập nhật trình duyệt, hoặc mở bằng Chrome, Edge, Firefox, Safari bản mới.";
+    return;
+  }
+  const sources = { osm: QUAN_OSM, extraHours: GIO_BO_SUNG };
+  try { service = new RestaurantService(sources, storage); }
+  catch { storage.set("quan_an", null); service = new RestaurantService(sources, storage); } // dữ liệu đã lưu bị hỏng
+  map = createMap($("map"), pickPlace, selectFromMap);
+  refresh();
+  drawHistory();
+  setInterval(checkOpening, 20000);
+}
+start();
