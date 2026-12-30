@@ -6,22 +6,32 @@
 <title>Quán gần đây</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;800&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<link rel="stylesheet" href="css/giao_dien.css?v=6">
+<link rel="stylesheet" href="css/giao_dien.css?v=7">
 </head>
 <body>
-<aside id="panel">
-  <header>
+<header id="banner">
+  <div>
     <h1>Quán gần đây</h1>
-    <nav role="tablist" aria-label="Chức năng">
-      <button role="tab" data-tab="tim" aria-selected="true">Tìm quán</button>
-      <button role="tab" data-tab="quanly" aria-selected="false">Quản lý</button>
-      <button role="tab" data-tab="lichsu" aria-selected="false">Lịch sử</button>
-      <button role="tab" data-tab="do" aria-selected="false">So tốc độ</button>
-    </nav>
-  </header>
+    <p>Tìm quán ăn trong bán kính 3 km tại TP. Hồ Chí Minh</p>
+  </div>
+  <p id="members"><span>Nhóm thực hiện</span> <b>Nguyễn Thành Nguyên</b> <b>Ngô Phúc Khang</b></p>
+</header>
+<div id="app">
+<aside id="panel">
+  <nav role="tablist" aria-label="Chức năng">
+    <button role="tab" data-tab="tim" aria-selected="true">Tìm quán</button>
+    <button role="tab" data-tab="khampha" aria-selected="false">Khám phá</button>
+    <button role="tab" data-tab="quanly" aria-selected="false">Quản lý</button>
+    <button role="tab" data-tab="lichsu" aria-selected="false">Lịch sử</button>
+    <button role="tab" data-tab="thuattoan" aria-selected="false">Thuật toán</button>
+  </nav>
 
   <section id="tab-tim">
     <div class="controls">
+      <div class="lookup">
+        <label>Tìm theo tên quán <input id="nameSearch" type="search" placeholder="Gõ vài chữ, ví dụ: hig cof" autocomplete="off" aria-controls="nameHints"></label>
+        <ul id="nameHints" class="list" hidden></ul>
+      </div>
       <label>Bạn đang ở
         <select id="place"></select>
       </label>
@@ -54,7 +64,35 @@
     <div id="sign" hidden aria-live="polite"></div>
     <p id="summary" class="summary" aria-live="polite"></p>
     <ul id="results" class="list"></ul>
+    <div id="beyond" hidden>
+      <p class="summary">Quán gần nhất ở ngoài bán kính này:</p>
+      <ul id="beyondList" class="list"></ul>
+    </div>
     <p class="source">Quán có thật, theo dữ liệu mở của <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>, lấy ngày 30/12/2026. Giờ ghi "ước tính" được tính từ các quán cùng chuỗi hoặc cùng loại, có thể sai. Hãy tra lại trước khi đi.</p>
+  </section>
+
+  <section id="tab-khampha" hidden>
+    <div class="controls">
+      <p id="exploreWhere" class="where"></p>
+      <h2>Lộ trình ăn uống</h2>
+      <p>Chọn các món theo thứ tự muốn ăn. Web tìm cho mỗi món một quán sao cho tổng quãng đường ngắn nhất.</p>
+      <div class="row">
+        <label>Đầu tiên <select id="stage1"></select></label>
+        <label>Sau đó <select id="stage2"></select></label>
+        <label>Rồi tới <select id="stage3"></select></label>
+        <label>Cuối cùng <select id="stage4"></select></label>
+      </div>
+      <label class="check"><input id="backHome" type="checkbox" checked>Tính cả đường quay về</label>
+      <button id="tourGo" class="primary">Tìm lộ trình ngắn nhất</button>
+    </div>
+    <div id="tourOut" aria-live="polite"></div>
+    <div class="controls">
+      <h2>Khu nhiều quán</h2>
+      <p>Những chỗ có từ 3 quán nằm sát nhau, tới nơi rồi chọn cũng được.</p>
+      <button id="areasGo" class="primary">Tìm khu nhiều quán</button>
+    </div>
+    <p id="areasNote" class="summary" aria-live="polite" hidden></p>
+    <ul id="areasOut" class="list"></ul>
   </section>
 
   <section id="tab-quanly" hidden>
@@ -68,6 +106,7 @@
     </div>
     <p id="manageSummary" class="summary"></p>
     <ul id="manageList" class="list"></ul>
+    <div class="controls" id="moreBox"><button id="more">Xem thêm 100 quán</button></div>
     <div class="controls files">
       <button id="exportJson">Lưu dữ liệu (JSON)</button>
       <button id="exportCsv">Lưu kết quả tìm (CSV)</button>
@@ -82,12 +121,9 @@
     <ul id="historyList" class="list"></ul>
   </section>
 
-  <section id="tab-do" hidden>
-    <div class="controls">
-      <p>Tìm quán trong 3 km bằng KD-Tree và bằng cách xét lần lượt từng quán, trên dữ liệu ngẫu nhiên trải rộng khoảng 40 × 40 km.</p>
-      <button id="bench" class="primary">Đo trên máy này</button>
-    </div>
-    <div id="benchOut"></div>
+  <section id="tab-thuattoan" hidden>
+    <div class="controls"><p>Các thuật toán và cấu trúc dữ liệu dưới đây được tự viết bằng C++ (thư mục <code>cpp</code>), biên dịch sang WebAssembly để chạy ngay trên trang này.</p></div>
+    <div id="algorithms"></div>
   </section>
 </aside>
 
@@ -95,6 +131,7 @@
   <div id="map" aria-label="Bản đồ quán ăn"></div>
   <label id="treeToggle"><input type="checkbox" id="showTree"> Hiện cách KD-Tree chia bản đồ</label>
 </main>
+</div>
 
 <dialog id="editor">
   <form method="dialog" id="form">
@@ -156,12 +193,15 @@
 <div id="toast" role="status" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="js/quan_osm.js?v=6"></script>
-<script src="js/gio_bo_sung.js?v=6"></script>
-<script src="js/ctdl.js?v=6"></script>
-<script src="js/nghiep_vu.js?v=6"></script>
-<script src="js/ban_do.js?v=6"></script>
-<script src="js/vong_xoay.js?v=6"></script>
-<script src="js/giao_dien.js?v=6"></script>
+<script src="js/quan_osm.js?v=7"></script>
+<script src="js/gio_bo_sung.js?v=7"></script>
+<script src="js/loi_cpp_wasm.js?v=7"></script>
+<script src="js/loi_cpp.js?v=7"></script>
+<script src="js/nghiep_vu.js?v=7"></script>
+<script src="js/ban_do.js?v=7"></script>
+<script src="js/vong_xoay.js?v=7"></script>
+<script src="js/kham_pha.js?v=7"></script>
+<script src="js/thuat_toan.js?v=7"></script>
+<script src="js/giao_dien.js?v=7"></script>
 </body>
 </html>
